@@ -1,0 +1,21 @@
+{
+  "name": "Live Job Android App",
+  "short_name": "Live Job",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#065f46",
+  "theme_color": "#047857",
+  "description": "Professional Live Recruitment & Jobs Map",
+  "icons": [
+    {
+      "src": "/assets/aistudio/IMG_20261206_101250_6fdc4b21.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg"
+    },
+    {
+      "src": "/assets/aistudio/IMG_20261206_101250_6fdc4b21.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg"
+    }
+  ]
+}

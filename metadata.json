@@ -1,0 +1,6 @@
+{
+  "name": "Live Job - Android Style Recruitment App",
+  "description": "Professional live job searching and recruitment application inspired by Google Maps with multi-role accounts, Hindi & English support, and complete job perks.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
