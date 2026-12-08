@@ -1,21 +1,31 @@
 {
-  "name": "Live Job Android App",
+  "id": "/",
+  "name": "Live Job - Recruitment & Jobs Map",
   "short_name": "Live Job",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#065f46",
   "theme_color": "#047857",
-  "description": "Professional Live Recruitment & Jobs Map",
+  "description": "Professional Live Recruitment, Three-Way GPS Map & Multilingual Job Search",
   "icons": [
     {
-      "src": "/assets/aistudio/IMG_20261206_101250_6fdc4b21.jpg",
+      "src": "/pwa-192x192.png",
       "sizes": "192x192",
-      "type": "image/jpeg"
+      "type": "image/png",
+      "purpose": "any"
     },
     {
-      "src": "/assets/aistudio/IMG_20261206_101250_6fdc4b21.jpg",
+      "src": "/pwa-512x512.png",
       "sizes": "512x512",
-      "type": "image/jpeg"
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

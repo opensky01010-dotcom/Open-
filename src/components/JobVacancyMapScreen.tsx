@@ -1,7 +1,28 @@
 import React, { useState } from 'react';
 import { Job, Language, User, Workshop } from '../types';
-import { TRANSLATIONS, PROFESSIONS, MOCK_WORKSHOPS } from '../data/mockData';
-import { MapPin, Navigation, Filter, Search, ShieldCheck, Zap, Hammer, Wrench, Paintbrush, Truck, Users, Home, Flame, Compass, Map as MapIcon, List, PhoneCall, Calendar, Clock, DollarSign, Utensils, CheckCircle2, PlusCircle, Building2, Radio, Briefcase, UserCheck, Star } from 'lucide-react';
+import { MOCK_WORKSHOPS } from '../data/mockData';
+import { getTranslations, getProfessionLabel } from '../data/translations';
+import { getLocalizedJob } from '../utils/translateJob';
+import {
+  MapPin,
+  Navigation,
+  Filter,
+  Search,
+  Zap,
+  Hammer,
+  Wrench,
+  Paintbrush,
+  Truck,
+  Users,
+  Home,
+  Flame,
+  Map as MapIcon,
+  List,
+  PhoneCall,
+  Building2,
+  Radio,
+  UserCheck,
+} from 'lucide-react';
 import { AddWorkshopModal } from './AddWorkshopModal';
 
 interface JobVacancyMapScreenProps {
@@ -12,7 +33,7 @@ interface JobVacancyMapScreenProps {
   onSelectJob: (job: Job) => void;
   onSelectWorker?: (worker: User) => void;
   onAddWorkshop: (workshop: Workshop) => void;
-  onOpenPostJob: () => void;
+  onOpenPostJob?: () => void;
 }
 
 export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
@@ -23,14 +44,11 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
   onSelectJob,
   onSelectWorker,
   onAddWorkshop,
-  onOpenPostJob,
 }) => {
-  const t = TRANSLATIONS[language];
+  const t = getTranslations(language);
   const [mapMode, setMapMode] = useState<'owner_jobs' | 'available_workers' | 'nearby_workers' | 'workshops'>('owner_jobs');
-  const [selectedDistance, setSelectedDistance] = useState<number>(25); // km
-  const [selectedProfession, setSelectedProfession] = useState<string>('all');
-  const [employmentType, setEmploymentType] = useState<'all' | 'full_time' | 'part_time'>('all');
-  const [todayOnly, setTodayOnly] = useState<boolean>(false);
+  const [selectedDistance, setSelectedDistance] = useState<number>(25);
+  const [selectedProfession] = useState<string>('all');
   const [displayStyle, setDisplayStyle] = useState<'map' | 'list'>('map');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [userLocation, setUserLocation] = useState<string>('Delhi NCR (GPS Active)');
@@ -50,41 +68,45 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
     }
   };
 
-  const filteredJobs = jobs.filter(job => {
+  const filteredJobs = jobs.filter((job) => {
     const isClosed = job.filledVacancies && job.vacancies && job.filledVacancies >= job.vacancies;
     if (isClosed) return false;
+    const locJob = getLocalizedJob(job, language);
+    const q = searchQuery.toLowerCase();
     const matchesDist = (job.location.distanceKm || 5) <= selectedDistance;
     const matchesProf = selectedProfession === 'all' || job.profession === selectedProfession;
-    const matchesSearch = job.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          job.location.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          job.employerName.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesType = employmentType === 'all' || (employmentType === 'full_time' ? (job.durationDays || 30) > 1 : (job.durationDays || 30) === 1);
-    const matchesToday = !todayOnly || job.urgent || job.createdAt === 'Today';
-    return matchesDist && matchesProf && matchesSearch && matchesType && matchesToday;
+    const matchesSearch =
+      job.title.toLowerCase().includes(q) ||
+      job.titleHi.toLowerCase().includes(q) ||
+      locJob.title.toLowerCase().includes(q) ||
+      job.location.address.toLowerCase().includes(q) ||
+      job.employerName.toLowerCase().includes(q) ||
+      getProfessionLabel(job.profession, language).toLowerCase().includes(q);
+    return matchesDist && matchesProf && matchesSearch;
   });
 
-  const filteredWorkers = workers.filter(w => {
+  const filteredWorkers = workers.filter((w) => {
+    const q = searchQuery.toLowerCase();
     const matchesProf = selectedProfession === 'all' || w.profession === selectedProfession;
-    const matchesSearch = w.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          w.location.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (w.skills && w.skills.some(s => s.toLowerCase().includes(searchQuery.toLowerCase())));
+    const matchesSearch =
+      w.name.toLowerCase().includes(q) ||
+      w.location.address.toLowerCase().includes(q) ||
+      (w.skills && w.skills.some((s) => s.toLowerCase().includes(q)));
     const matchesAvail = mapMode === 'nearby_workers' ? w.available : true;
     return matchesProf && matchesSearch && matchesAvail;
   });
 
-  const filteredWorkshops = workshops.filter(ws => {
+  const filteredWorkshops = workshops.filter((ws) => {
+    const q = searchQuery.toLowerCase();
     const matchesProf = selectedProfession === 'all' || ws.category === selectedProfession;
-    const matchesSearch = ws.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          ws.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          ws.services.some(s => s.toLowerCase().includes(searchQuery.toLowerCase()));
+    const matchesSearch =
+      ws.name.toLowerCase().includes(q) ||
+      ws.nameHi.toLowerCase().includes(q) ||
+      ws.address.toLowerCase().includes(q) ||
+      ws.services.some((s) => s.toLowerCase().includes(q));
     const matchesDist = ws.distanceKm <= selectedDistance;
     return matchesProf && matchesSearch && matchesDist;
   });
-
-  const getTimeAgo = (createdAt?: string) => {
-    if (!createdAt || createdAt === 'Today') return language === 'hi' ? '⏱️ 15 मिनट पहले पोस्ट हुआ' : '⏱️ Posted 15 mins ago';
-    return language === 'hi' ? `⏱️ ${createdAt} को पोस्ट हुआ` : `⏱️ Posted on ${createdAt}`;
-  };
 
   return (
     <div className="bg-white rounded-3xl overflow-hidden shadow-xl border border-slate-200 flex flex-col h-[calc(100vh-140px)] pb-16">
@@ -95,11 +117,15 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
             <Radio className="w-5 h-5 text-emerald-300" />
           </div>
           <div>
-            <h2 className="text-base font-black">
-              {language === 'hi' ? '🗺️ Complete Map & Workshop System (नौकरी व वर्कशॉप)' : '🗺️ Job, Worker & Workshop Live Map'}
-            </h2>
+            <h2 className="text-base font-black">🗺️ {t.mapTitle}</h2>
             <p className="text-xs text-emerald-200 flex items-center gap-1">
-              <Navigation className="w-3.5 h-3.5 text-emerald-400" /> GPS Location: {userLocation} ({mapMode === 'owner_jobs' ? `${filteredJobs.length} Jobs` : mapMode === 'workshops' ? `${filteredWorkshops.length} Workshops` : `${filteredWorkers.length} Workers`} Active)
+              <Navigation className="w-3.5 h-3.5 text-emerald-400" /> {userLocation} (
+              {mapMode === 'owner_jobs'
+                ? `${filteredJobs.length}`
+                : mapMode === 'workshops'
+                ? `${filteredWorkshops.length}`
+                : `${filteredWorkers.length}`}{' '}
+              {t.activeLabel})
             </p>
           </div>
         </div>
@@ -110,14 +136,14 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
             className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow"
           >
             <Navigation className="w-3.5 h-3.5 text-emerald-300" />
-            <span>{language === 'hi' ? 'मेरी लोकेशन' : 'Current Location'}</span>
+            <span>{t.currentLocation}</span>
           </button>
           <button
             onClick={() => setShowAddWorkshop(true)}
             className="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow"
           >
             <Wrench className="w-3.5 h-3.5" />
-            <span>{language === 'hi' ? '+ वर्कशॉप जोड़ें' : '+ Add Workshop'}</span>
+            <span>{t.addWorkshop}</span>
           </button>
         </div>
       </div>
@@ -127,38 +153,46 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
         <button
           onClick={() => setMapMode('owner_jobs')}
           className={`px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-            mapMode === 'owner_jobs' ? 'bg-amber-500 text-slate-950 shadow-lg scale-105' : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
+            mapMode === 'owner_jobs'
+              ? 'bg-amber-500 text-slate-950 shadow-lg scale-105'
+              : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
           }`}
         >
           <Building2 className="w-4 h-4" />
-          <span>{language === 'hi' ? '1. Owner Jobs' : '1. Owner Jobs'}</span>
+          <span>{t.modeOwnerJobs}</span>
         </button>
         <button
           onClick={() => setMapMode('available_workers')}
           className={`px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-            mapMode === 'available_workers' ? 'bg-amber-500 text-slate-950 shadow-lg scale-105' : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
+            mapMode === 'available_workers'
+              ? 'bg-amber-500 text-slate-950 shadow-lg scale-105'
+              : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>{language === 'hi' ? '2. Workers' : '2. Workers'}</span>
+          <span>{t.modeWorkers}</span>
         </button>
         <button
           onClick={() => setMapMode('nearby_workers')}
           className={`px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-            mapMode === 'nearby_workers' ? 'bg-amber-500 text-slate-950 shadow-lg scale-105' : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
+            mapMode === 'nearby_workers'
+              ? 'bg-amber-500 text-slate-950 shadow-lg scale-105'
+              : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
           }`}
         >
           <UserCheck className="w-4 h-4" />
-          <span>{language === 'hi' ? '3. Nearby' : '3. Nearby'}</span>
+          <span>{t.modeNearby}</span>
         </button>
         <button
           onClick={() => setMapMode('workshops')}
           className={`px-3 py-2 rounded-xl font-bold transition flex items-center gap-1.5 whitespace-nowrap ${
-            mapMode === 'workshops' ? 'bg-amber-500 text-slate-950 shadow-lg scale-105' : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
+            mapMode === 'workshops'
+              ? 'bg-amber-500 text-slate-950 shadow-lg scale-105'
+              : 'bg-emerald-900 text-emerald-200 hover:bg-emerald-800'
           }`}
         >
           <Wrench className="w-4 h-4" />
-          <span>{language === 'hi' ? '4. Workshops (वर्कशॉप)' : '4. Workshops'}</span>
+          <span>{t.modeWorkshops}</span>
         </button>
       </div>
 
@@ -171,7 +205,7 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={language === 'hi' ? 'नौकरी, कामगार, वर्कशॉप या स्थान खोजें...' : 'Search jobs, workers, workshops, location...'}
+              placeholder={t.searchPlaceholder}
               className="w-full pl-9 pr-4 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
@@ -179,13 +213,17 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
           <div className="flex bg-slate-200 p-0.5 rounded-xl font-semibold">
             <button
               onClick={() => setDisplayStyle('map')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1 ${displayStyle === 'map' ? 'bg-emerald-700 text-white shadow' : 'text-slate-700'}`}
+              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1 ${
+                displayStyle === 'map' ? 'bg-emerald-700 text-white shadow' : 'text-slate-700'
+              }`}
             >
               <MapIcon className="w-3.5 h-3.5" /> Map
             </button>
             <button
               onClick={() => setDisplayStyle('list')}
-              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1 ${displayStyle === 'list' ? 'bg-emerald-700 text-white shadow' : 'text-slate-700'}`}
+              className={`px-3 py-1.5 rounded-lg transition flex items-center gap-1 ${
+                displayStyle === 'list' ? 'bg-emerald-700 text-white shadow' : 'text-slate-700'
+              }`}
             >
               <List className="w-3.5 h-3.5" /> List
             </button>
@@ -201,7 +239,9 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
               key={dist}
               onClick={() => setSelectedDistance(dist)}
               className={`px-3 py-1 rounded-full font-bold whitespace-nowrap transition ${
-                selectedDistance === dist ? 'bg-emerald-700 text-white shadow' : 'bg-white text-slate-700 border border-slate-200'
+                selectedDistance === dist
+                  ? 'bg-emerald-700 text-white shadow'
+                  : 'bg-white text-slate-700 border border-slate-200'
               }`}
             >
               ≤ {dist} KM
@@ -225,14 +265,16 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                   <div
                     key={job.id}
                     onClick={() => onSelectJob(job)}
-                    className="relative group m-3 cursor-pointer animate-fadeIn"
-                    style={{ transform: `translate(${(idx % 3 - 1) * 60}px, ${(Math.floor(idx / 3) - 1) * 40}px)` }}
+                    className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
+                    style={{
+                      transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
+                    }}
                   >
                     <div className="w-12 h-12 bg-emerald-600 rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white animate-bounce">
                       {getProfessionIcon(job.profession)}
                     </div>
                     <div className="bg-slate-900/90 text-white text-[11px] font-bold px-2 py-0.5 rounded-full mt-1 shadow border border-slate-700">
-                      ₹{job.salaryDaily}
+                      {getProfessionLabel(job.profession, language)} • ₹{job.salaryDaily}
                     </div>
                   </div>
                 ))
@@ -240,8 +282,10 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                 filteredWorkshops.map((ws, idx) => (
                   <div
                     key={ws.id}
-                    className="relative group m-3 cursor-pointer animate-fadeIn"
-                    style={{ transform: `translate(${(idx % 3 - 1) * 60}px, ${(Math.floor(idx / 3) - 1) * 40}px)` }}
+                    className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
+                    style={{
+                      transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
+                    }}
                   >
                     <div className="w-12 h-12 bg-teal-600 rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white animate-pulse">
                       <Wrench className="w-6 h-6" />
@@ -256,11 +300,17 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                   <div
                     key={worker.id}
                     onClick={() => onSelectWorker?.(worker)}
-                    className="relative group m-3 cursor-pointer animate-fadeIn"
-                    style={{ transform: `translate(${(idx % 3 - 1) * 60}px, ${(Math.floor(idx / 3) - 1) * 40}px)` }}
+                    className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
+                    style={{
+                      transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
+                    }}
                   >
                     <div className="w-12 h-12 bg-blue-600 rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white overflow-hidden">
-                      {worker.photos?.[0] ? <img src={worker.photos[0]} alt="" className="w-full h-full object-cover" /> : <Users className="w-6 h-6" />}
+                      {worker.photos?.[0] ? (
+                        <img src={worker.photos[0]} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <Users className="w-6 h-6" />
+                      )}
                     </div>
                     <div className="bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mt-1 shadow border border-slate-700">
                       {worker.name.split(' ')[0]}
@@ -273,43 +323,76 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
         ) : (
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
             {mapMode === 'owner_jobs' ? (
-              filteredJobs.map((job) => (
-                <div key={job.id} onClick={() => onSelectJob(job)} className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 hover:border-emerald-500 transition cursor-pointer flex justify-between items-center">
-                  <div>
-                    <h4 className="font-bold text-slate-900 text-sm">{language === 'hi' ? job.titleHi : job.title}</h4>
-                    <p className="text-xs text-slate-500">{job.employerName} • {job.location.address}</p>
+              filteredJobs.map((job) => {
+                const locJob = getLocalizedJob(job, language);
+                return (
+                  <div
+                    key={job.id}
+                    onClick={() => onSelectJob(job)}
+                    className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 hover:border-emerald-500 transition cursor-pointer flex justify-between items-center gap-3"
+                  >
+                    <div>
+                      <h4 className="font-bold text-slate-900 text-sm">{locJob.title}</h4>
+                      <p className="text-xs text-slate-500">
+                        {job.employerName} • {job.location.address}
+                      </p>
+                    </div>
+                    <div className="text-right whitespace-nowrap">
+                      <div className="text-sm font-black text-emerald-800">
+                        ₹{job.salaryDaily} {t.perDay}
+                      </div>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <div className="text-sm font-black text-emerald-800">₹{job.salaryDaily} / day</div>
-                  </div>
-                </div>
-              ))
+                );
+              })
             ) : mapMode === 'workshops' ? (
               filteredWorkshops.map((ws) => (
-                <div key={ws.id} className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2">
+                <div
+                  key={ws.id}
+                  className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2"
+                >
                   <div className="flex justify-between items-start">
                     <div>
-                      <span className="text-[10px] bg-teal-100 text-teal-800 px-2 py-0.5 rounded font-bold uppercase">🛠️ Workshop & Repair Center</span>
-                      <h4 className="font-bold text-slate-900 text-sm mt-1">{language === 'hi' ? ws.nameHi : ws.name}</h4>
-                      <p className="text-xs text-slate-500">{ws.address} • ⭐ {ws.rating}</p>
+                      <span className="text-[10px] bg-teal-100 text-teal-800 px-2 py-0.5 rounded font-bold uppercase">
+                        🛠️ Workshop &amp; Repair Center
+                      </span>
+                      <h4 className="font-bold text-slate-900 text-sm mt-1">
+                        {language === 'hi' ? ws.nameHi : ws.name}
+                      </h4>
+                      <p className="text-xs text-slate-500">
+                        {ws.address} • ⭐ {ws.rating}
+                      </p>
                     </div>
                     <span className="text-xs text-emerald-700 font-bold">Open: {ws.openTime}</span>
                   </div>
                   <p className="text-xs text-slate-600">Services: {ws.services.join(', ')}</p>
-                  <a href={`tel:${ws.phone}`} className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold">
-                    <PhoneCall className="w-3.5 h-3.5" /> Call {ws.ownerName}
+                  <a
+                    href={`tel:${ws.phone}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5" /> {t.call} {ws.ownerName}
                   </a>
                 </div>
               ))
             ) : (
               filteredWorkers.map((worker) => (
-                <div key={worker.id} onClick={() => onSelectWorker?.(worker)} className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex justify-between items-center cursor-pointer">
+                <div
+                  key={worker.id}
+                  onClick={() => onSelectWorker?.(worker)}
+                  className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex justify-between items-center cursor-pointer"
+                >
                   <div>
                     <h4 className="font-bold text-slate-900 text-sm">{worker.name}</h4>
-                    <p className="text-xs text-slate-500 capitalize">{worker.profession} • {worker.experienceYears} Years Exp</p>
+                    <p className="text-xs text-slate-500">
+                      {worker.profession ? getProfessionLabel(worker.profession, language) : ''} •{' '}
+                      {worker.experienceYears} Yrs
+                    </p>
                   </div>
-                  <a href={`tel:${worker.phone}`} className="px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold">
-                    <PhoneCall className="w-3.5 h-3.5 inline mr-1" /> Call
+                  <a
+                    href={`tel:${worker.phone}`}
+                    className="px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold"
+                  >
+                    <PhoneCall className="w-3.5 h-3.5 inline mr-1" /> {t.call}
                   </a>
                 </div>
               ))

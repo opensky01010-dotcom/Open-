@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Language } from '../types';
-import { X, Megaphone, Zap, ExternalLink, Play } from 'lucide-react';
+import { getTranslations } from '../data/translations';
+import { X, ExternalLink, Play } from 'lucide-react';
 
 interface AppOpenAdModalProps {
   language: Language;
@@ -8,12 +9,13 @@ interface AppOpenAdModalProps {
 }
 
 export const AppOpenAdModal: React.FC<AppOpenAdModalProps> = ({ language, onClose }) => {
+  const t = getTranslations(language);
   const [timeLeft, setTimeLeft] = useState(5);
   const [canSkip, setCanSkip] = useState(false);
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setTimeLeft(prev => {
+      setTimeLeft((prev) => {
         if (prev <= 1) {
           setCanSkip(true);
           clearInterval(timer);
@@ -23,7 +25,6 @@ export const AppOpenAdModal: React.FC<AppOpenAdModalProps> = ({ language, onClos
       });
     }, 1000);
 
-    // Also auto close when ad finishes at 0s
     const autoClose = setTimeout(() => {
       onClose();
     }, 5500);
@@ -42,7 +43,7 @@ export const AppOpenAdModal: React.FC<AppOpenAdModalProps> = ({ language, onClos
           <div className="flex items-center space-x-2 bg-black/60 px-3 py-1 rounded-full border border-white/10">
             <span className="w-2 h-2 rounded-full bg-yellow-400 animate-pulse"></span>
             <span className="text-[10px] font-bold uppercase tracking-wider text-yellow-300">
-              Ad • 0:05
+              Ad • 0:0{timeLeft}
             </span>
           </div>
 
@@ -52,12 +53,14 @@ export const AppOpenAdModal: React.FC<AppOpenAdModalProps> = ({ language, onClos
               onClick={onClose}
               className="bg-neutral-800 hover:bg-neutral-700 text-white px-4 py-2 rounded-lg text-xs font-bold transition flex items-center gap-1.5 border border-white/20 shadow-lg animate-bounce"
             >
-              <span>{language === 'hi' ? 'विज्ञापन छोड़ें' : 'Skip Ad'}</span>
+              <span>{t.skipAd}</span>
               <X className="w-4 h-4 text-yellow-400" />
             </button>
           ) : (
             <div className="bg-black/60 text-slate-300 px-3.5 py-1.5 rounded-lg text-xs font-semibold border border-white/10 flex items-center gap-2">
-              <span>{language === 'hi' ? `${timeLeft} सेकंड में स्किप करें` : `Skip in ${timeLeft}s`}</span>
+              <span>
+                {t.skipInSec} {timeLeft}s
+              </span>
               <div className="w-4 h-4 rounded-full border-2 border-yellow-400 border-t-transparent animate-spin"></div>
             </div>
           )}
@@ -71,30 +74,27 @@ export const AppOpenAdModal: React.FC<AppOpenAdModalProps> = ({ language, onClos
           </div>
           <div className="space-y-1.5 relative z-10">
             <span className="text-[10px] bg-yellow-400 text-slate-950 font-black px-2.5 py-0.5 rounded uppercase">
-              Sponsored Advertisement
+              {t.sponsoredAd}
             </span>
-            <h3 className="text-2xl font-black text-yellow-300">
-              {language === 'hi' ? 'लाइव जॉब प्रीमियम रिक्रूटमेंट' : 'Live Job Premium Recruitment'}
-            </h3>
-            <p className="text-xs text-slate-300 max-w-sm mx-auto">
-              {language === 'hi' 
-                ? 'गूगल मैप्स और जीपीएस के जरिए तुरंत काम पाएं या अपनी कंपनी के लिए सर्वश्रेष्ठ कामगार नियुक्त करें।' 
-                : 'Find immediate work or hire verified staff instantly via live GPS maps & video interviews.'}
-            </p>
+            <h3 className="text-2xl font-black text-yellow-300">{t.adHeroTitle}</h3>
+            <p className="text-xs text-slate-300 max-w-sm mx-auto">{t.adHeroDesc}</p>
           </div>
         </div>
 
         {/* Bottom Ad Footer / Yellow Progress Bar */}
         <div className="space-y-3 z-10">
           <div className="w-full bg-neutral-800 h-1.5 rounded-full overflow-hidden">
-            <div className="bg-yellow-400 h-full transition-all duration-1000" style={{ width: `${(5 - timeLeft) * 20}%` }}></div>
+            <div
+              className="bg-yellow-400 h-full transition-all duration-1000"
+              style={{ width: `${(5 - timeLeft) * 20}%` }}
+            ></div>
           </div>
           <a
             href="#visit"
             onClick={onClose}
             className="w-full py-3 bg-yellow-400 hover:bg-yellow-500 text-slate-950 rounded-xl font-black text-xs uppercase tracking-wider shadow-xl transition flex items-center justify-center gap-2"
           >
-            <span>{language === 'hi' ? 'विज्ञापनदाता की वेबसाइट पर जाएं' : 'Visit Sponsor Website'}</span>
+            <span>{t.visitSponsor}</span>
             <ExternalLink className="w-4 h-4" />
           </a>
         </div>

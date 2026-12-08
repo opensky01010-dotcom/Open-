@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { Job, Language, User } from '../types';
-import { TRANSLATIONS, PROFESSIONS } from '../data/mockData';
-import { MapPin, Navigation, Filter, Search, ShieldCheck, Zap, Hammer, Wrench, Paintbrush, Truck, Users, Home, Flame, Compass, Map as MapIcon, List } from 'lucide-react';
+import { PROFESSIONS } from '../data/mockData';
+import { getTranslations, getProfessionLabel } from '../data/translations';
+import { getLocalizedJob } from '../utils/translateJob';
+import { MapPin, Navigation, Filter, ShieldCheck, Zap, Hammer, Wrench, Paintbrush, Truck, Users, Home, Flame, Compass, Map as MapIcon, List } from 'lucide-react';
 
 interface MapViewProps {
   jobs: Job[];
@@ -18,12 +20,12 @@ export const MapView: React.FC<MapViewProps> = ({
   onSelectJob,
   onSelectWorker,
 }) => {
-  const t = TRANSLATIONS[language];
+  const t = getTranslations(language);
   const [selectedDistance, setSelectedDistance] = useState<number>(10); // km
   const [selectedProfession, setSelectedProfession] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'jobs' | 'workers'>('jobs');
   const [displayStyle, setDisplayStyle] = useState<'canvas' | 'list'>('canvas');
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery] = useState<string>('');
 
   const getProfessionIcon = (prof: string) => {
     switch (prof) {
@@ -40,9 +42,11 @@ export const MapView: React.FC<MapViewProps> = ({
   };
 
   const filteredJobs = jobs.filter(job => {
+    const isClosed = job.filledVacancies && job.vacancies && job.filledVacancies >= job.vacancies;
+    if (isClosed) return false;
     const matchesDist = job.location.distanceKm <= selectedDistance;
     const matchesProf = selectedProfession === 'all' || job.profession === selectedProfession;
-    const matchesSearch = job.title.toLowerCase().includes(searchQuery.toLowerCase()) || 
+    const matchesSearch = job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           job.location.address.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesDist && matchesProf && matchesSearch;
   });
@@ -60,7 +64,7 @@ export const MapView: React.FC<MapViewProps> = ({
           <div className="flex items-center space-x-2">
             <Compass className="w-5 h-5 text-emerald-600 animate-spin-slow" />
             <span className="font-bold text-slate-800 text-sm">
-              {language === 'hi' ? 'लाइव जीपीएस मैप & जॉब रडार' : 'Live GPS Map & Job Radar'}
+              {t.nearbyJobs}
             </span>
           </div>
           <div className="flex items-center space-x-2">
@@ -92,7 +96,7 @@ export const MapView: React.FC<MapViewProps> = ({
                 onClick={() => setViewMode('workers')}
                 className={`px-2.5 py-1 rounded-md transition ${viewMode === 'workers' ? 'bg-emerald-700 text-white shadow' : 'text-slate-600'}`}
               >
-                Workers
+                {t.workersMap}
               </button>
             </div>
           </div>
@@ -136,7 +140,7 @@ export const MapView: React.FC<MapViewProps> = ({
                 selectedProfession === p.id ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-600'
               }`}
             >
-              {language === 'hi' ? p.nameHi : p.nameEn}
+              {getProfessionLabel(p.id, language)}
             </button>
           ))}
         </div>
@@ -162,18 +166,18 @@ export const MapView: React.FC<MapViewProps> = ({
               {/* Center User GPS Pin */}
               <div className="absolute z-30 flex flex-col items-center animate-bounce">
                 <div className="bg-blue-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold shadow-lg flex items-center gap-1">
-                  <Navigation className="w-3 h-3" /> You are here (Live GPS)
+                  <Navigation className="w-3 h-3" /> Live GPS
                 </div>
                 <div className="w-4 h-4 bg-blue-600 rounded-full border-2 border-white shadow"></div>
               </div>
 
               {/* Scattered Interactive Pins */}
               {viewMode === 'jobs' && filteredJobs.map((job, idx) => {
-                // Generate relative offsets based on distance or index
                 const angle = (idx * (360 / Math.max(1, filteredJobs.length))) * (Math.PI / 180);
                 const radius = 60 + (job.location.distanceKm * 18);
                 const topOffset = Math.sin(angle) * radius;
                 const leftOffset = Math.cos(angle) * radius;
+                const locJob = getLocalizedJob(job, language);
 
                 return (
                   <div
@@ -185,11 +189,11 @@ export const MapView: React.FC<MapViewProps> = ({
                     <div className="bg-white hover:bg-emerald-700 hover:text-white text-slate-800 px-3 py-1.5 rounded-xl shadow-lg border border-emerald-300 flex items-center space-x-1.5 transition transform hover:scale-110">
                       {getProfessionIcon(job.profession)}
                       <div className="text-left">
-                        <span className="text-[11px] font-bold block leading-tight truncate max-w-[100px]">
-                          {language === 'hi' ? job.titleHi : job.title}
+                        <span className="text-[11px] font-bold block leading-tight truncate max-w-[110px]">
+                          {locJob.title}
                         </span>
                         <span className="text-[9px] text-emerald-600 group-hover:text-emerald-200 font-bold">
-                          ₹{job.salaryDaily}/day • {job.location.distanceKm} km
+                          ₹{job.salaryDaily}{t.perDay} • {job.location.distanceKm} km
                         </span>
                       </div>
                     </div>
@@ -217,8 +221,8 @@ export const MapView: React.FC<MapViewProps> = ({
                       </div>
                       <div className="text-left">
                         <span className="text-[11px] font-bold block leading-tight">{worker.name}</span>
-                        <span className="text-[9px] text-blue-600 group-hover:text-blue-200 font-bold capitalize">
-                          {worker.profession} • ₹{worker.expectedSalary}/mo
+                        <span className="text-[9px] text-blue-600 group-hover:text-blue-200 font-bold">
+                          {worker.profession ? getProfessionLabel(worker.profession, language) : ''} • ₹{worker.expectedSalary}{t.perMonth}
                         </span>
                       </div>
                     </div>
@@ -231,7 +235,9 @@ export const MapView: React.FC<MapViewProps> = ({
         ) : (
           /* List Cards View */
           <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 z-20 relative overflow-y-auto h-full">
-            {viewMode === 'jobs' && filteredJobs.map((job) => (
+            {viewMode === 'jobs' && filteredJobs.map((job) => {
+              const locJob = getLocalizedJob(job, language);
+              return (
               <div
                 key={job.id}
                 onClick={() => onSelectJob(job)}
@@ -245,7 +251,7 @@ export const MapView: React.FC<MapViewProps> = ({
                       </div>
                       <div>
                         <h4 className="font-bold text-slate-900 text-sm line-clamp-1">
-                          {language === 'hi' ? job.titleHi : job.title}
+                          {locJob.title}
                         </h4>
                         <p className="text-xs text-slate-500 flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-emerald-600" /> {job.location.address} • <strong className="text-emerald-700">{job.location.distanceKm} km</strong>
@@ -278,7 +284,8 @@ export const MapView: React.FC<MapViewProps> = ({
                   </span>
                 </div>
               </div>
-            ))}
+              );
+            })}
 
             {viewMode === 'workers' && filteredWorkers.map((worker) => (
               <div

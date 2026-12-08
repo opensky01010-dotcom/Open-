@@ -1,6 +1,32 @@
 export type UserRole = 'worker' | 'homeowner' | 'contractor' | 'company' | 'admin';
 
-export type Language = 'en' | 'hi' | 'pa' | 'bn' | 'ta' | 'te' | 'mr' | 'gu' | 'ml' | 'kn' | 'or' | 'es' | 'fr' | 'ar';
+export type Language =
+  | 'en'
+  | 'hi'
+  | 'as'
+  | 'bn'
+  | 'brx'
+  | 'doi'
+  | 'gu'
+  | 'kn'
+  | 'ks'
+  | 'kok'
+  | 'mai'
+  | 'ml'
+  | 'mni'
+  | 'mr'
+  | 'ne'
+  | 'or'
+  | 'pa'
+  | 'sa'
+  | 'sat'
+  | 'sd'
+  | 'ta'
+  | 'te'
+  | 'ur'
+  | 'es'
+  | 'fr'
+  | 'ar';
 
 export interface User {
   id: string;
@@ -28,6 +54,7 @@ export interface User {
   drivingLicense?: string;
   education?: string;
   skillType?: 'skilled' | 'unskilled' | 'semi-skilled';
+  preferredLanguage?: Language;
 }
 
 export interface JobPerks {
@@ -45,6 +72,12 @@ export interface JobPerks {
   utensilsProvided?: boolean;
   toiletAccess?: boolean;
   travelFarePaidBy?: 'employer' | 'worker' | 'shared';
+}
+
+export interface JobLocalizedContent {
+  title?: string;
+  description?: string;
+  interviewDetails?: string;
 }
 
 export interface Job {
@@ -80,6 +113,8 @@ export interface Job {
   interviewDetailsHi: string;
   urgent: boolean;
   createdAt: string;
+  sourceLanguage?: Language;
+  translations?: Partial<Record<Language, JobLocalizedContent>>;
 }
 
 export interface AnimalEmergency {
@@ -103,6 +138,19 @@ export interface Application {
   status: 'applied' | 'interview_scheduled' | 'hired' | 'rejected';
   appliedAt: string;
   interviewTime?: string;
+  workerLanguage?: Language;
+  note?: string;
+}
+
+export interface AppNotification {
+  id: string;
+  type: 'job_posted' | 'applied' | 'language' | 'system';
+  titleKey: string;
+  detailText: string;
+  jobTitle?: string;
+  sourceLanguage?: Language;
+  createdAt: string;
+  read: boolean;
 }
 
 export interface ChatMessage {
@@ -129,4 +177,3 @@ export interface Workshop {
   services: string[];
   verified: boolean;
 }
-

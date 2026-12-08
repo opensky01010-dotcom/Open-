@@ -1,6 +1,6 @@
 import React from 'react';
 import { UserRole, Language } from '../types';
-import { TRANSLATIONS } from '../data/mockData';
+import { getTranslations } from '../data/translations';
 import { Home, Search, PlusCircle, Briefcase, User as UserIcon, ShieldAlert, Wallet, MapPin } from 'lucide-react';
 
 interface BottomNavProps {
@@ -16,7 +16,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   currentRole,
   language,
 }) => {
-  const t = TRANSLATIONS[language];
+  const t = getTranslations(language);
 
   const canPost = currentRole === 'company' || currentRole === 'contractor' || currentRole === 'homeowner';
   const isAdmin = currentRole === 'admin';
@@ -24,10 +24,10 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const navItems = [
     { id: 'home', label: t.home, icon: Home },
     { id: 'search', label: t.search, icon: Search },
-    { id: 'vacancy_map', label: language === 'hi' ? 'नौकरी का नक्शा' : 'Job Map', icon: MapPin },
+    { id: 'vacancy_map', label: t.jobMap, icon: MapPin },
     ...(canPost ? [{ id: 'post', label: t.postJob, icon: PlusCircle }] : []),
     { id: 'my_jobs', label: t.myJobs, icon: Briefcase },
-    { id: 'wallet', label: language === 'hi' ? 'भुगतान / लेजर' : 'Wallet', icon: Wallet },
+    { id: 'wallet', label: t.wallet, icon: Wallet },
     { id: 'profile', label: t.profile, icon: UserIcon },
     ...(isAdmin ? [{ id: 'admin', label: t.admin, icon: ShieldAlert }] : []),
   ];
