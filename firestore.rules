@@ -1,0 +1,1105 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSession() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'kushkumar001100@gmail.com' ||
+          (
+            exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true
+          )
+        );
+    }
+
+    function isLeadAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'kushkumar001100@gmail.com' ||
+          (
+            exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true &&
+            get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.roleTitle == 'Lead Admin'
+          )
+        );
+    }
+
+    function hasAdminAuditLog(targetId) {
+      return 'lastAuditActionId' in incoming() &&
+        isValidId(incoming().lastAuditActionId) &&
+        !exists(/databases/$(database)/documents/admin_actions/$(incoming().lastAuditActionId)) &&
+        existsAfter(/databases/$(database)/documents/admin_actions/$(incoming().lastAuditActionId)) &&
+        getAfter(/databases/$(database)/documents/admin_actions/$(incoming().lastAuditActionId)).data.adminUid == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/admin_actions/$(incoming().lastAuditActionId)).data.targetId == targetId;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'active', 'createdAt']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'roleTitle', 'active',
+          'powersSummary', 'responsibilitiesSummary', 'appointedByEmail',
+          'createdAt', 'updatedAt'
+        ]) &&
+        (!('uid' in data) || isValidId(data.uid)) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 120 &&
+        (!('displayName' in data) || (data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100)) &&
+        (!('roleTitle' in data) || (data.roleTitle in ['Lead Admin', 'Neutral Ombudsman Admin', 'Fairness Review Officer'])) &&
+        data.active is bool &&
+        (!('powersSummary' in data) || (data.powersSummary is string && data.powersSummary.size() <= 400)) &&
+        (!('responsibilitiesSummary' in data) || (data.responsibilitiesSummary is string && data.responsibilitiesSummary.size() <= 400)) &&
+        (!('appointedByEmail' in data) || (data.appointedByEmail is string && data.appointedByEmail.size() <= 120)) &&
+        data.createdAt is timestamp &&
+        (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidAdminDirectoryPublic(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'roleTitle', 'active', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'roleTitle', 'active', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.roleTitle in ['Lead Admin', 'Neutral Ombudsman Admin', 'Fairness Review Officer'] &&
+        data.active is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprints (Existing Collections)
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'accountRole', 'mobileVerified',
+          'identityVerified', 'verificationStatus', 'available',
+          'consentAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'displayName', 'accountRole', 'mobileVerified',
+          'identityVerified', 'verificationStatus', 'businessName',
+          'businessType', 'skillsSummary', 'experienceYears',
+          'available', 'consentAccepted', 'adminRemarks', 'lastAuditActionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.accountRole in ['worker', 'farmer', 'contractor', 'company', 'homeowner'] &&
+        data.mobileVerified is bool &&
+        data.identityVerified is bool &&
+        data.verificationStatus in ['unverified', 'pending_review', 'approved', 'rejected', 'suspended', 'blocked'] &&
+        (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 120)) &&
+        (!('businessType' in data) || (data.businessType is string && data.businessType.size() <= 80)) &&
+        (!('skillsSummary' in data) || (data.skillsSummary is string && data.skillsSummary.size() <= 240)) &&
+        (!('experienceYears' in data) || (data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 70)) &&
+        (!('adminRemarks' in data) || (data.adminRemarks is string && data.adminRemarks.size() <= 300)) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.available is bool &&
+        data.consentAccepted is bool &&
+        (data.verificationStatus != 'pending_review' || data.consentAccepted == true) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPrivateKyc(data) {
+      return data.keys().hasAll([
+          'userId', 'phoneMasked', 'phoneVerifiedByOtp',
+          'consentAccepted', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'phoneMasked', 'phoneVerifiedByOtp', 'aadhaarLast4',
+          'aadhaarMasked', 'panMasked', 'businessRegRef',
+          'consentAccepted', 'consentLanguage', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.phoneMasked is string && data.phoneMasked.size() >= 4 && data.phoneMasked.size() <= 32 &&
+        data.phoneVerifiedByOtp is bool &&
+        (!('aadhaarLast4' in data) || (data.aadhaarLast4 is string && data.aadhaarLast4.matches('^([0-9]{4})?$'))) &&
+        (!('aadhaarMasked' in data) || (data.aadhaarMasked is string && data.aadhaarMasked.matches('^((XXXX-XXXX-[0-9]{4})|)$'))) &&
+        (!('panMasked' in data) || (data.panMasked is string && data.panMasked.matches('^(([X]{5}[0-9]{4}[A-Z])|)$'))) &&
+        (!('businessRegRef' in data) || (data.businessRegRef is string && data.businessRegRef.size() <= 64)) &&
+        data.consentAccepted == true &&
+        (!('consentLanguage' in data) || (data.consentLanguage is string && data.consentLanguage.size() <= 10)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVerificationRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'applicantName', 'applicantRole', 'mobileVerified',
+          'hasOptionalAadhaar', 'hasOptionalPan', 'consentAccepted',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'applicantName', 'applicantRole', 'mobileVerified',
+          'hasOptionalAadhaar', 'aadhaarMasked', 'hasOptionalPan', 'panMasked',
+          'businessName', 'businessInfo', 'skills', 'experienceYears',
+          'consentAccepted', 'status', 'adminNote', 'reviewedBy',
+          'lastAuditActionId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.applicantName is string && data.applicantName.size() >= 2 && data.applicantName.size() <= 100 &&
+        data.applicantRole in ['worker', 'farmer', 'contractor', 'company', 'homeowner'] &&
+        data.mobileVerified is bool &&
+        data.hasOptionalAadhaar is bool &&
+        (!('aadhaarMasked' in data) || (data.aadhaarMasked is string && data.aadhaarMasked.matches('^((XXXX-XXXX-[0-9]{4})|)$'))) &&
+        data.hasOptionalPan is bool &&
+        (!('panMasked' in data) || (data.panMasked is string && data.panMasked.matches('^(([X]{5}[0-9]{4}[A-Z])|)$'))) &&
+        (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 120)) &&
+        (!('businessInfo' in data) || (data.businessInfo is string && data.businessInfo.size() <= 240)) &&
+        (!('skills' in data) || (data.skills is string && data.skills.size() <= 240)) &&
+        (!('experienceYears' in data) || (data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 70)) &&
+        data.consentAccepted == true &&
+        data.status in ['pending', 'approved', 'rejected'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120)) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFraudReport(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterName', 'reportType', 'targetId',
+          'targetName', 'reasonCategory', 'description', 'status',
+          'actionTaken', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reporterId', 'reporterName', 'reporterRole', 'reportType',
+          'targetId', 'targetName', 'reasonCategory', 'description',
+          'status', 'actionTaken', 'adminResolutionNote', 'lastAuditActionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.reporterId) &&
+        data.reporterName is string && data.reporterName.size() >= 2 && data.reporterName.size() <= 100 &&
+        (!('reporterRole' in data) || (data.reporterRole is string && data.reporterRole.size() <= 30)) &&
+        data.reportType in ['fake_job', 'fake_profile', 'fraud_complaint'] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.targetName is string && data.targetName.size() >= 2 && data.targetName.size() <= 120 &&
+        data.reasonCategory is string && data.reasonCategory.size() >= 2 && data.reasonCategory.size() <= 80 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 600 &&
+        data.status in ['submitted', 'under_review', 'action_taken', 'dismissed'] &&
+        data.actionTaken in ['none', 'warning_issued', 'job_removed', 'account_suspended', 'account_blocked'] &&
+        (!('adminResolutionNote' in data) || (data.adminResolutionNote is string && data.adminResolutionNote.size() <= 400)) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAction(data) {
+      return data.keys().hasAll([
+          'adminUid', 'adminEmail', 'actionType', 'targetId',
+          'targetName', 'reason', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'adminUid', 'adminEmail', 'actionType', 'targetId',
+          'targetName', 'reason', 'createdAt'
+        ]) &&
+        isValidId(data.adminUid) &&
+        data.adminUid == request.auth.uid &&
+        data.adminEmail is string && data.adminEmail.size() >= 5 && data.adminEmail.size() <= 120 &&
+        data.actionType in [
+          'approve_verification', 'reject_verification', 'suspend_account',
+          'block_account', 'unblock_account', 'resolve_report', 'remove_job',
+          'dispute_start_review', 'dispute_link_respondent', 'dispute_resolve', 'dispute_reject',
+          'dispute_reopen_appeal', 'dispute_uphold_appeal', 'dispute_escalate_authority',
+          'dispute_coi_declared', 'dispute_recused', 'dispute_reassigned_neutral',
+          'integrity_review_started', 'integrity_action_taken',
+          'appoint_neutral_admin', 'update_admin_charter'
+        ] &&
+        data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128 &&
+        data.targetName is string && data.targetName.size() >= 2 && data.targetName.size() <= 120 &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 400 &&
+        data.createdAt is timestamp;
+    }
+
+    // Validation Blueprints (Admin Dispute Management + Accountability & COI)
+    function isValidDisputePartyRole(role) {
+      return role in ['worker', 'farmer_worker', 'farmer_employer', 'farmer', 'contractor', 'company', 'homeowner'];
+    }
+
+    function isValidDisputeCase(data) {
+      return data.keys().hasAll([
+          'caseNumber', 'complainantUid', 'complainantAlias', 'complainantRole',
+          'respondentUid', 'respondentName', 'respondentRole', 'category',
+          'severity', 'status', 'subject', 'complainantStatement',
+          'bothSidesReviewed', 'decisionOutcome', 'criminalEscalationFlagged',
+          'appealStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'caseNumber', 'complainantUid', 'complainantAlias', 'complainantRole',
+          'respondentUid', 'respondentName', 'respondentRole', 'jobReference',
+          'category', 'severity', 'status', 'subject', 'complainantStatement',
+          'respondentStatement', 'respondentRepliedAt', 'bothSidesReviewed',
+          'investigationStartedBy', 'decisionOutcome', 'decisionReason',
+          'decidedByUid', 'decidedByEmail', 'decidedAt', 'criminalEscalationFlagged',
+          'escalationAuthority', 'escalationReferenceNo', 'escalationNotes',
+          'appealStatus', 'appealByUid', 'appealReason', 'appealSubmittedAt',
+          'appealAdminNote', 'appealDecidedByUid', 'appealDecidedByEmail',
+          'coiStatus', 'coiDeclaredByUid', 'coiDeclarationNote',
+          'recusedAdminUid', 'recusedReason', 'assignedAdminUid', 'assignedAdminLabel',
+          'biasObjectionByUid', 'biasObjectionReason', 'lastAuditActionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.caseNumber is string && data.caseNumber.size() >= 4 && data.caseNumber.size() <= 32 &&
+        isValidId(data.complainantUid) &&
+        data.complainantAlias is string && data.complainantAlias.size() >= 2 && data.complainantAlias.size() <= 80 &&
+        isValidDisputePartyRole(data.complainantRole) &&
+        data.respondentUid is string && data.respondentUid.size() <= 128 && (data.respondentUid == '' || isValidId(data.respondentUid)) &&
+        data.respondentName is string && data.respondentName.size() >= 2 && data.respondentName.size() <= 100 &&
+        isValidDisputePartyRole(data.respondentRole) &&
+        (!('jobReference' in data) || (data.jobReference is string && data.jobReference.size() <= 120)) &&
+        data.category in ['unpaid_wages', 'payment_delay', 'wrong_work', 'misconduct', 'accident', 'fraud', 'other'] &&
+        data.severity in ['standard', 'serious_criminal'] &&
+        data.status in ['pending', 'under_review', 'resolved', 'rejected'] &&
+        data.subject is string && data.subject.size() >= 4 && data.subject.size() <= 140 &&
+        data.complainantStatement is string && data.complainantStatement.size() >= 10 && data.complainantStatement.size() <= 1500 &&
+        (!('respondentStatement' in data) || (data.respondentStatement is string && data.respondentStatement.size() <= 1500)) &&
+        (!('respondentRepliedAt' in data) || (data.respondentRepliedAt is string && data.respondentRepliedAt.size() <= 40)) &&
+        data.bothSidesReviewed is bool &&
+        (!('investigationStartedBy' in data) || (data.investigationStartedBy is string && data.investigationStartedBy.size() <= 120)) &&
+        data.decisionOutcome in ['none', 'complainant_upheld', 'partial_settlement', 'respondent_cleared', 'rejected_insufficient_proof', 'escalated_to_authority'] &&
+        (!('decisionReason' in data) || (data.decisionReason is string && data.decisionReason.size() <= 1000)) &&
+        (!('decidedByUid' in data) || (data.decidedByUid is string && data.decidedByUid.size() <= 128)) &&
+        (!('decidedByEmail' in data) || (data.decidedByEmail is string && data.decidedByEmail.size() <= 120)) &&
+        (!('decidedAt' in data) || (data.decidedAt is string && data.decidedAt.size() <= 40)) &&
+        data.criminalEscalationFlagged is bool &&
+        (!('escalationAuthority' in data) || (data.escalationAuthority is string && data.escalationAuthority.size() <= 120)) &&
+        (!('escalationReferenceNo' in data) || (data.escalationReferenceNo is string && data.escalationReferenceNo.size() <= 80)) &&
+        (!('escalationNotes' in data) || (data.escalationNotes is string && data.escalationNotes.size() <= 600)) &&
+        data.appealStatus in ['none', 'requested', 'reopened', 'final_upheld'] &&
+        (!('appealByUid' in data) || (data.appealByUid is string && data.appealByUid.size() <= 128)) &&
+        (!('appealReason' in data) || (data.appealReason is string && data.appealReason.size() <= 800)) &&
+        (!('appealSubmittedAt' in data) || (data.appealSubmittedAt is string && data.appealSubmittedAt.size() <= 40)) &&
+        (!('appealAdminNote' in data) || (data.appealAdminNote is string && data.appealAdminNote.size() <= 600)) &&
+        (!('appealDecidedByUid' in data) || (data.appealDecidedByUid is string && data.appealDecidedByUid.size() <= 128)) &&
+        (!('appealDecidedByEmail' in data) || (data.appealDecidedByEmail is string && data.appealDecidedByEmail.size() <= 120)) &&
+        (!('coiStatus' in data) || (data.coiStatus in ['pending_declaration', 'clear', 'recused', 'reassigned_neutral'])) &&
+        (!('coiDeclaredByUid' in data) || (data.coiDeclaredByUid is string && data.coiDeclaredByUid.size() <= 128)) &&
+        (!('coiDeclarationNote' in data) || (data.coiDeclarationNote is string && data.coiDeclarationNote.size() <= 300)) &&
+        (!('recusedAdminUid' in data) || (data.recusedAdminUid is string && data.recusedAdminUid.size() <= 128)) &&
+        (!('recusedReason' in data) || (data.recusedReason is string && data.recusedReason.size() <= 400)) &&
+        (!('assignedAdminUid' in data) || (data.assignedAdminUid is string && data.assignedAdminUid.size() <= 128)) &&
+        (!('assignedAdminLabel' in data) || (data.assignedAdminLabel is string && data.assignedAdminLabel.size() <= 100)) &&
+        (!('biasObjectionByUid' in data) || (data.biasObjectionByUid is string && data.biasObjectionByUid.size() <= 128)) &&
+        (!('biasObjectionReason' in data) || (data.biasObjectionReason is string && data.biasObjectionReason.size() <= 500)) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDisputePrivateContact(data) {
+      return data.keys().hasAll([
+          'disputeId', 'complainantUid', 'complainantRealName',
+          'complainantPhoneMasked', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'disputeId', 'complainantUid', 'complainantRealName',
+          'complainantPhoneMasked', 'complainantEmailMasked',
+          'incidentLocationDetail', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.disputeId) &&
+        isValidId(data.complainantUid) &&
+        data.complainantRealName is string && data.complainantRealName.size() >= 2 && data.complainantRealName.size() <= 100 &&
+        data.complainantPhoneMasked is string && data.complainantPhoneMasked.size() >= 4 && data.complainantPhoneMasked.size() <= 32 &&
+        (!('complainantEmailMasked' in data) || (data.complainantEmailMasked is string && data.complainantEmailMasked.size() <= 100)) &&
+        (!('incidentLocationDetail' in data) || (data.incidentLocationDetail is string && data.incidentLocationDetail.size() <= 240)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDisputeStatement(data) {
+      return data.keys().hasAll([
+          'disputeId', 'authorUid', 'partySide', 'authorDisplay',
+          'statementType', 'message', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'disputeId', 'authorUid', 'partySide', 'authorDisplay',
+          'statementType', 'message', 'createdAt'
+        ]) &&
+        isValidId(data.disputeId) &&
+        isValidId(data.authorUid) &&
+        data.partySide in ['complainant', 'respondent', 'admin'] &&
+        data.authorDisplay is string && data.authorDisplay.size() >= 2 && data.authorDisplay.size() <= 100 &&
+        data.statementType in ['initial', 'reply', 'counter_evidence', 'investigation_notice', 'decision_note', 'appeal'] &&
+        data.message is string && data.message.size() >= 3 && data.message.size() <= 1500 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDisputeEvidence(data) {
+      return data.keys().hasAll([
+          'disputeId', 'uploaderUid', 'partySide', 'mediaType',
+          'fileName', 'mimeType', 'fileSizeBytes', 'sha256Hash',
+          'caption', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'disputeId', 'uploaderUid', 'partySide', 'mediaType',
+          'fileName', 'mimeType', 'fileSizeBytes', 'sha256Hash',
+          'storageUrl', 'caption', 'createdAt'
+        ]) &&
+        isValidId(data.disputeId) &&
+        isValidId(data.uploaderUid) &&
+        data.partySide in ['complainant', 'respondent', 'admin'] &&
+        data.mediaType in ['photo', 'video', 'document'] &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 140 &&
+        data.mimeType is string && data.mimeType.size() >= 3 && data.mimeType.size() <= 80 &&
+        data.fileSizeBytes is number && data.fileSizeBytes >= 0 && data.fileSizeBytes <= 200000000 &&
+        data.sha256Hash is string && data.sha256Hash.size() >= 16 && data.sha256Hash.size() <= 128 &&
+        (!('storageUrl' in data) || (data.storageUrl is string && data.storageUrl.size() <= 500 && (data.storageUrl == '' || data.storageUrl.matches('^https://.+')))) &&
+        data.caption is string && data.caption.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDisputeAuditEntry(data) {
+      return data.keys().hasAll([
+          'disputeId', 'actorUid', 'actorSide', 'actorLabel',
+          'action', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'disputeId', 'actorUid', 'actorSide', 'actorLabel',
+          'action', 'details', 'createdAt'
+        ]) &&
+        isValidId(data.disputeId) &&
+        isValidId(data.actorUid) &&
+        data.actorSide in ['complainant', 'respondent', 'admin'] &&
+        data.actorLabel is string && data.actorLabel.size() >= 2 && data.actorLabel.size() <= 100 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.details is string && data.details.size() >= 3 && data.details.size() <= 600 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidIntegrityReport(data) {
+      return data.keys().hasAll([
+          'reporterUid', 'reporterAlias', 'reportCategory', 'accusedRole',
+          'accusedName', 'description', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reporterUid', 'reporterAlias', 'reportCategory', 'relatedDisputeId',
+          'accusedRole', 'accusedAdminUid', 'accusedName', 'description',
+          'evidenceSummary', 'status', 'neutralReviewerUid', 'neutralReviewerEmail',
+          'resolutionReason', 'externalAuthorityRef', 'lastAuditActionId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.reporterUid) &&
+        data.reporterAlias is string && data.reporterAlias.size() >= 2 && data.reporterAlias.size() <= 80 &&
+        data.reportCategory in ['bribery_demand', 'forced_withdrawal', 'favoritism_bias', 'personal_vendetta', 'evidence_tampering', 'privacy_breach'] &&
+        (!('relatedDisputeId' in data) || (data.relatedDisputeId is string && data.relatedDisputeId.size() <= 128)) &&
+        data.accusedRole in ['admin', 'employer', 'contractor', 'farmer_employer', 'company', 'other'] &&
+        (!('accusedAdminUid' in data) || (data.accusedAdminUid is string && data.accusedAdminUid.size() <= 128)) &&
+        data.accusedName is string && data.accusedName.size() >= 2 && data.accusedName.size() <= 100 &&
+        data.description is string && data.description.size() >= 10 && data.description.size() <= 1500 &&
+        (!('evidenceSummary' in data) || (data.evidenceSummary is string && data.evidenceSummary.size() <= 400)) &&
+        data.status in ['submitted', 'under_independent_review', 'escalated_vigilance', 'action_taken', 'closed_unfounded'] &&
+        (!('neutralReviewerUid' in data) || (data.neutralReviewerUid is string && data.neutralReviewerUid.size() <= 128)) &&
+        (!('neutralReviewerEmail' in data) || (data.neutralReviewerEmail is string && data.neutralReviewerEmail.size() <= 120)) &&
+        (!('resolutionReason' in data) || (data.resolutionReason is string && data.resolutionReason.size() <= 800)) &&
+        (!('externalAuthorityRef' in data) || (data.externalAuthorityRef is string && data.externalAuthorityRef.size() <= 120)) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminCharter(data) {
+      return data.keys().hasAll([
+          'version', 'updatedByUid', 'updatedByEmail', 'powersList',
+          'prohibitionsList', 'responsibilitiesList', 'escalationPolicy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'version', 'updatedByUid', 'updatedByEmail', 'powersList',
+          'prohibitionsList', 'responsibilitiesList', 'escalationPolicy',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.version is string && data.version.size() >= 1 && data.version.size() <= 20 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByEmail is string && data.updatedByEmail.size() >= 5 && data.updatedByEmail.size() <= 120 &&
+        data.powersList is list && data.powersList.size() >= 1 && data.powersList.size() <= 15 && data.powersList[0] is string &&
+        data.prohibitionsList is list && data.prohibitionsList.size() >= 1 && data.prohibitionsList.size() <= 15 && data.prohibitionsList[0] is string &&
+        data.responsibilitiesList is list && data.responsibilitiesList.size() >= 1 && data.responsibilitiesList.size() <= 15 && data.responsibilitiesList[0] is string &&
+        data.escalationPolicy is string && data.escalationPolicy.size() >= 10 && data.escalationPolicy.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isDisputeParty(disputeDoc) {
+      return isSignedIn() && (
+        disputeDoc.complainantUid == request.auth.uid ||
+        (disputeDoc.respondentUid != '' && disputeDoc.respondentUid == request.auth.uid)
+      );
+    }
+
+    function isNotRecusedAdmin(disputeDoc) {
+      return !('recusedAdminUid' in disputeDoc) ||
+        disputeDoc.recusedAdminUid == '' ||
+        disputeDoc.recusedAdminUid != request.auth.uid;
+    }
+
+    function isAuthorizedDisputeHandler(disputeDoc) {
+      return isAdmin() &&
+        isNotRecusedAdmin(disputeDoc) &&
+        (
+          !('coiStatus' in disputeDoc) ||
+          disputeDoc.coiStatus != 'reassigned_neutral' ||
+          (
+            'assignedAdminUid' in disputeDoc &&
+            disputeDoc.assignedAdminUid == request.auth.uid
+          )
+        );
+    }
+
+    // Independent Appeal Handler Gate:
+    // Strictly forbids the Admin who rendered the original verdict (decidedByUid / decidedByEmail)
+    // from reviewing, reopening, upholding, or re-deciding an Appeal on the same dispute.
+    function isDifferentFromOriginalDecider(disputeDoc) {
+      return (
+        'decidedByUid' in disputeDoc && disputeDoc.decidedByUid != ''
+      )
+        ? disputeDoc.decidedByUid != request.auth.uid
+        : (!('decidedByEmail' in disputeDoc) || disputeDoc.decidedByEmail != request.auth.token.email);
+    }
+
+    function isIndependentAppealHandler(disputeDoc) {
+      return isAdmin() &&
+        isNotRecusedAdmin(disputeDoc) &&
+        isDifferentFromOriginalDecider(disputeDoc) &&
+        (
+          !('coiStatus' in disputeDoc) ||
+          disputeDoc.coiStatus != 'reassigned_neutral' ||
+          (
+            'assignedAdminUid' in disputeDoc && (
+              disputeDoc.assignedAdminUid == request.auth.uid ||
+              (('decidedByUid' in disputeDoc) && disputeDoc.assignedAdminUid == disputeDoc.decidedByUid)
+            )
+          )
+        );
+    }
+
+    // Connection Health Probe (Required by startup testConnection check)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admins Roster Collection (Lead Admin manages roster; Bootstrap Recovery Admin protected from lockout)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isLeadAdmin() &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(uid) && isLeadAdmin() &&
+        isValidAdminRecord(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          existing().email != 'kushkumar001100@gmail.com' ||
+          (incoming().active == true && incoming().roleTitle == 'Lead Admin')
+        ) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'roleTitle', 'active', 'powersSummary',
+          'responsibilitiesSummary', 'appointedByEmail', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Public Non-PII Admin Directory (Signed-in Citizens can lock out accused Admins in Whistleblower reports)
+    match /admin_directory_public/{uid} {
+      allow get: if isValidId(uid) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(uid) && isLeadAdmin() &&
+        isValidAdminDirectoryPublic(incoming()) &&
+        incoming().uid == uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isLeadAdmin() &&
+        isValidAdminDirectoryPublic(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'roleTitle', 'active', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Official Published Admin Powers & Accountability Charter (Lead Admin write-only, Zero PII)
+    match /admin_charter/{charterId} {
+      allow get: if isValidId(charterId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(charterId) && isLeadAdmin() &&
+        isValidAdminCharter(incoming()) &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(charterId) && isLeadAdmin() &&
+        isValidAdminCharter(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedByUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'updatedByUid', 'updatedByEmail', 'powersList',
+          'prohibitionsList', 'responsibilitiesList', 'escalationPolicy', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Public Verification Badges (NO PII, Non-Deletable, Admin Actions Require Atomic Audit Log)
+    match /verification_public/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn() && (
+        existing().verificationStatus in ['unverified', 'pending_review', 'approved'] ||
+        existing().userId == request.auth.uid ||
+        isAdmin()
+      );
+      allow create: if isValidId(userId) && isOwner(userId) && isVerifiedSession() &&
+        isValidPublicProfile(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().identityVerified == false &&
+        (!incoming().mobileVerified || request.auth.token.phone_number != null) &&
+        incoming().verificationStatus in ['unverified', 'pending_review'] &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isVerifiedSession() && isValidPublicProfile(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            hasAdminAuditLog(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'identityVerified', 'verificationStatus', 'adminRemarks', 'lastAuditActionId', 'updatedAt'
+            ])
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().verificationStatus != 'blocked' &&
+            incoming().identityVerified == existing().identityVerified &&
+            (!incoming().mobileVerified || request.auth.token.phone_number != null) &&
+            incoming().verificationStatus in ['unverified', 'pending_review'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'accountRole', 'mobileVerified', 'verificationStatus',
+              'businessName', 'businessType', 'skillsSummary', 'experienceYears',
+              'available', 'consentAccepted', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Confidential KYC Vault (Strictly Private PII - Owner & Admin Read, Owner Write/Delete ONLY)
+    match /users_private_kyc/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isOwner(userId) && isVerifiedSession() &&
+        isValidPrivateKyc(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        (!incoming().phoneVerifiedByOtp || request.auth.token.phone_number != null) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) && isOwner(userId) && isVerifiedSession() &&
+        isValidPrivateKyc(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        (!incoming().phoneVerifiedByOtp || request.auth.token.phone_number != null) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'phoneMasked', 'phoneVerifiedByOtp', 'aadhaarLast4', 'aadhaarMasked',
+          'panMasked', 'businessRegRef', 'consentAccepted', 'consentLanguage', 'updatedAt'
+        ]);
+      allow delete: if isOwner(userId);
+    }
+
+    // Verification Requests (Terminal Decision Lock + Atomic Audit Log + Non-Deletable)
+    match /verification_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId) && isVerifiedSession() &&
+        isValidVerificationRequest(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        (!incoming().mobileVerified || request.auth.token.phone_number != null) &&
+        incoming().status == 'pending' &&
+        !('lastAuditActionId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && isAdmin() &&
+        isValidVerificationRequest(incoming()) &&
+        existing().status == 'pending' &&
+        incoming().status in ['approved', 'rejected'] &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        hasAdminAuditLog(existing().userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNote', 'reviewedBy', 'lastAuditActionId', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Fraud Protection & Complaint Reports (Terminal Closure Lock + Atomic Audit Log + Non-Deletable)
+    match /fraud_reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow create: if isValidId(reportId) && isVerifiedSession() &&
+        isValidFraudReport(incoming()) &&
+        incoming().reporterId == request.auth.uid &&
+        incoming().status == 'submitted' &&
+        incoming().actionTaken == 'none' &&
+        !('lastAuditActionId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) && isAdmin() &&
+        isValidFraudReport(incoming()) &&
+        existing().status in ['submitted', 'under_review'] &&
+        incoming().reporterId == existing().reporterId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        hasAdminAuditLog(reportId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'actionTaken', 'adminResolutionNote', 'lastAuditActionId', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Immutable Admin Audit Log (Cannot be modified or deleted by ANY Admin, including Lead Admin)
+    match /admin_actions/{actionId} {
+      allow get: if isValidId(actionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(actionId) && isAdmin() &&
+        isValidAdminAction(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Whistleblower: Bribery, Forced Withdrawal / Coercion, Favoritism & Vendetta Reports
+    match /integrity_reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (
+        existing().reporterUid == request.auth.uid ||
+        (isAdmin() && (!('accusedAdminUid' in existing()) || existing().accusedAdminUid != request.auth.uid))
+      );
+      allow list: if isSignedIn() && (
+        existing().reporterUid == request.auth.uid ||
+        (isAdmin() && (!('accusedAdminUid' in existing()) || existing().accusedAdminUid != request.auth.uid))
+      );
+      allow create: if isValidId(reportId) && isVerifiedSession() &&
+        isValidIntegrityReport(incoming()) &&
+        incoming().reporterUid == request.auth.uid &&
+        (!('accusedAdminUid' in incoming()) || incoming().accusedAdminUid != request.auth.uid) &&
+        !('lastAuditActionId' in incoming()) &&
+        incoming().status == 'submitted' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId) && isAdmin() &&
+        isValidIntegrityReport(incoming()) &&
+        (!('accusedAdminUid' in existing()) || existing().accusedAdminUid != request.auth.uid) &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().neutralReviewerUid == request.auth.uid &&
+        incoming().updatedAt == request.time &&
+        hasAdminAuditLog(reportId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'neutralReviewerUid', 'neutralReviewerEmail',
+          'resolutionReason', 'externalAuthorityRef', 'lastAuditActionId', 'updatedAt'
+        ]) && (
+          (
+            existing().status == 'submitted' &&
+            incoming().status == 'under_independent_review'
+          ) ||
+          (
+            existing().status == 'under_independent_review' &&
+            incoming().status in ['escalated_vigilance', 'action_taken', 'closed_unfounded'] &&
+            'resolutionReason' in incoming() &&
+            incoming().resolutionReason is string &&
+            incoming().resolutionReason.size() >= 15
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Admin Dispute Management System — Case-Safe Records (No Complainant PII)
+    match /disputes/{disputeId} {
+      allow get: if isValidId(disputeId) && isSignedIn() && (isDisputeParty(existing()) || isAdmin());
+      allow list: if isSignedIn() && (isDisputeParty(existing()) || isAdmin());
+      allow create: if isValidId(disputeId) && isVerifiedSession() &&
+        isValidDisputeCase(incoming()) &&
+        incoming().complainantUid == request.auth.uid &&
+        incoming().respondentUid != request.auth.uid &&
+        incoming().status == 'pending' &&
+        incoming().bothSidesReviewed == false &&
+        incoming().decisionOutcome == 'none' &&
+        incoming().appealStatus == 'none' &&
+        !('lastAuditActionId' in incoming()) &&
+        (!('decidedByUid' in incoming()) || incoming().decidedByUid == '') &&
+        (!('appealDecidedByUid' in incoming()) || incoming().appealDecidedByUid == '') &&
+        (!('coiStatus' in incoming()) || incoming().coiStatus == 'pending_declaration') &&
+        (!('assignedAdminUid' in incoming()) || incoming().assignedAdminUid == '') &&
+        (!('recusedAdminUid' in incoming()) || incoming().recusedAdminUid == '') &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(disputeId) && isVerifiedSession() &&
+        isValidDisputeCase(incoming()) &&
+        incoming().caseNumber == existing().caseNumber &&
+        incoming().complainantUid == existing().complainantUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Tier 1: Verified Admin Actions (Enforces COI Gate, Independent Appeal Judge, Neutral Handler Lock & Atomic Audit)
+          (
+            isAdmin() && (
+              // 1A: Declare Conflict-of-Interest Clear (Cannot undo recused/reassigned_neutral)
+              (
+                isAuthorizedDisputeHandler(existing()) &&
+                (!('coiStatus' in existing()) || existing().coiStatus in ['pending_declaration', 'clear']) &&
+                (!('biasObjectionByUid' in existing()) || existing().biasObjectionByUid == '' || isLeadAdmin()) &&
+                incoming().coiStatus == 'clear' &&
+                incoming().coiDeclaredByUid == request.auth.uid &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'coiStatus', 'coiDeclaredByUid', 'coiDeclarationNote', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1B: Self-Recusal due to Relative / Friend / Private Interest
+              (
+                existing().status in ['pending', 'under_review'] &&
+                incoming().coiStatus == 'recused' &&
+                incoming().recusedAdminUid == request.auth.uid &&
+                (!('assignedAdminUid' in incoming()) || incoming().assignedAdminUid == '') &&
+                'recusedReason' in incoming() &&
+                incoming().recusedReason is string &&
+                incoming().recusedReason.size() >= 10 &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'coiStatus', 'recusedAdminUid', 'recusedReason', 'assignedAdminUid', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1C: Assign Verified Active Neutral Alternate Admin (Works for pending/under_review AND Appeal Assignment)
+              (
+                (
+                  existing().status in ['pending', 'under_review'] ||
+                  (existing().status in ['resolved', 'rejected'] && existing().appealStatus == 'requested')
+                ) &&
+                (
+                  isLeadAdmin() ||
+                  isNotRecusedAdmin(existing()) ||
+                  (
+                    ('coiStatus' in existing()) &&
+                    existing().coiStatus == 'recused' &&
+                    ('recusedAdminUid' in existing()) &&
+                    existing().recusedAdminUid == request.auth.uid
+                  )
+                ) &&
+                incoming().coiStatus == 'reassigned_neutral' &&
+                'assignedAdminUid' in incoming() &&
+                isValidId(incoming().assignedAdminUid) &&
+                incoming().assignedAdminUid != existing().complainantUid &&
+                incoming().assignedAdminUid != existing().respondentUid &&
+                (!('recusedAdminUid' in existing()) || incoming().assignedAdminUid != existing().recusedAdminUid) &&
+                (!('decidedByUid' in existing()) || existing().decidedByUid == '' || incoming().assignedAdminUid != existing().decidedByUid) &&
+                exists(/databases/$(database)/documents/admins/$(incoming().assignedAdminUid)) &&
+                get(/databases/$(database)/documents/admins/$(incoming().assignedAdminUid)).data.active == true &&
+                incoming().coiDeclaredByUid == request.auth.uid &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'coiStatus', 'assignedAdminUid', 'assignedAdminLabel',
+                  'coiDeclaredByUid', 'coiDeclarationNote', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1D-StartReview: Move pending -> under_review (authorized non-conflicted handler only)
+              (
+                isAuthorizedDisputeHandler(existing()) &&
+                existing().status == 'pending' &&
+                incoming().status == 'under_review' &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1D-LinkRespondent: Link unassigned respondent once (never overwrite existing respondentUid)
+              (
+                isAuthorizedDisputeHandler(existing()) &&
+                existing().status in ['pending', 'under_review'] &&
+                existing().respondentUid == '' &&
+                isValidId(incoming().respondentUid) &&
+                incoming().respondentUid != existing().complainantUid &&
+                incoming().status == 'under_review' &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'respondentUid', 'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1D-ReopenAppeal: Reopen a closed case ONLY when appealStatus == 'requested' AND strictly by a DIFFERENT Admin from original decider
+              (
+                isIndependentAppealHandler(existing()) &&
+                existing().status in ['resolved', 'rejected'] &&
+                existing().appealStatus == 'requested' &&
+                incoming().status == 'under_review' &&
+                incoming().appealStatus == 'reopened' &&
+                incoming().appealDecidedByUid == request.auth.uid &&
+                'appealAdminNote' in incoming() &&
+                incoming().appealAdminNote is string &&
+                incoming().appealAdminNote.size() >= 10 &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'appealStatus', 'appealAdminNote', 'appealDecidedByUid', 'appealDecidedByEmail', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1E-Initial: Initial verdict (sets decidedByUid immutably, appealStatus == 'none')
+              (
+                isAuthorizedDisputeHandler(existing()) &&
+                existing().status == 'under_review' &&
+                existing().appealStatus == 'none' &&
+                (!('decidedByUid' in existing()) || existing().decidedByUid == '') &&
+                incoming().status in ['resolved', 'rejected'] &&
+                incoming().bothSidesReviewed == true &&
+                incoming().coiStatus in ['clear', 'reassigned_neutral'] &&
+                incoming().decidedByUid == request.auth.uid &&
+                'decisionReason' in incoming() &&
+                incoming().decisionReason is string &&
+                incoming().decisionReason.size() >= 15 &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'bothSidesReviewed', 'decisionOutcome', 'decisionReason',
+                  'decidedByUid', 'decidedByEmail', 'decidedAt', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1E-PostAppeal: Re-deciding an Appeal-Reopened case (strictly forbids original decidedByUid; preserves decidedByUid; records appealDecidedByUid + final_upheld? stays resolved/rejected)
+              (
+                isIndependentAppealHandler(existing()) &&
+                existing().status == 'under_review' &&
+                existing().appealStatus == 'reopened' &&
+                incoming().status in ['resolved', 'rejected'] &&
+                incoming().bothSidesReviewed == true &&
+                incoming().coiStatus in ['clear', 'reassigned_neutral'] &&
+                incoming().appealStatus == 'final_upheld' &&
+                incoming().appealDecidedByUid == request.auth.uid &&
+                'decisionReason' in incoming() &&
+                incoming().decisionReason is string &&
+                incoming().decisionReason.size() >= 15 &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'bothSidesReviewed', 'decisionOutcome', 'decisionReason',
+                  'appealStatus', 'appealDecidedByUid', 'appealDecidedByEmail', 'decidedAt', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1F: Upholding original verdict on Appeal (strictly by a DIFFERENT Admin from original decider)
+              (
+                isIndependentAppealHandler(existing()) &&
+                incoming().status in ['resolved', 'rejected'] &&
+                existing().status == incoming().status &&
+                existing().appealStatus == 'requested' &&
+                incoming().appealStatus == 'final_upheld' &&
+                incoming().appealDecidedByUid == request.auth.uid &&
+                'appealAdminNote' in incoming() &&
+                incoming().appealAdminNote is string &&
+                incoming().appealAdminNote.size() >= 10 &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'appealStatus', 'appealAdminNote', 'appealDecidedByUid', 'appealDecidedByEmail', 'lastAuditActionId', 'updatedAt'
+                ])
+              ) ||
+              // 1G: Escalating serious criminal / statutory offenses once (cannot overwrite existing escalationAuthority)
+              (
+                isAuthorizedDisputeHandler(existing()) &&
+                (!('escalationAuthority' in existing()) || existing().escalationAuthority == '') &&
+                incoming().status == existing().status &&
+                incoming().criminalEscalationFlagged == true &&
+                'escalationAuthority' in incoming() &&
+                incoming().escalationAuthority is string &&
+                incoming().escalationAuthority.size() >= 3 &&
+                hasAdminAuditLog(disputeId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'criminalEscalationFlagged', 'escalationAuthority',
+                  'escalationReferenceNo', 'escalationNotes', 'lastAuditActionId', 'updatedAt'
+                ])
+              )
+            )
+          ) ||
+          // Tier 2A: Respondent Right of Reply (Cannot alter status, outcome, or complainant statement)
+          (
+            existing().respondentUid != '' &&
+            existing().respondentUid == request.auth.uid &&
+            existing().status in ['pending', 'under_review'] &&
+            incoming().status == existing().status &&
+            incoming().bothSidesReviewed == existing().bothSidesReviewed &&
+            incoming().decisionOutcome == existing().decisionOutcome &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'respondentStatement', 'respondentRepliedAt', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2B: Either Party Appeal Request after Resolved / Rejected decision
+          (
+            isDisputeParty(existing()) &&
+            existing().status in ['resolved', 'rejected'] &&
+            existing().appealStatus == 'none' &&
+            incoming().status == existing().status &&
+            incoming().bothSidesReviewed == existing().bothSidesReviewed &&
+            incoming().decisionOutcome == existing().decisionOutcome &&
+            incoming().appealStatus == 'requested' &&
+            'appealByUid' in incoming() &&
+            incoming().appealByUid == request.auth.uid &&
+            'appealReason' in incoming() &&
+            incoming().appealReason is string &&
+            incoming().appealReason.size() >= 10 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'appealStatus', 'appealByUid', 'appealReason', 'appealSubmittedAt', 'updatedAt'
+            ])
+          ) ||
+          // Tier 2C: Either Party Conflict-of-Interest / Bias Objection requesting Neutral Admin
+          (
+            isDisputeParty(existing()) &&
+            (!('biasObjectionByUid' in existing()) || existing().biasObjectionByUid == '') &&
+            incoming().status == existing().status &&
+            incoming().bothSidesReviewed == existing().bothSidesReviewed &&
+            incoming().decisionOutcome == existing().decisionOutcome &&
+            incoming().coiStatus == 'pending_declaration' &&
+            'biasObjectionByUid' in incoming() &&
+            incoming().biasObjectionByUid == request.auth.uid &&
+            'biasObjectionReason' in incoming() &&
+            incoming().biasObjectionReason is string &&
+            incoming().biasObjectionReason.size() >= 10 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'biasObjectionByUid', 'biasObjectionReason', 'coiStatus', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+
+      // Subcollection: Statements & Right of Reply (Immutable)
+      match /statements/{statementId} {
+        allow get: if isValidId(disputeId) && isValidId(statementId) && isSignedIn() && (
+          isAdmin() ||
+          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+        );
+        allow list: if isValidId(disputeId) && isSignedIn() && (
+          isAdmin() ||
+          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+        );
+        allow create: if isValidId(disputeId) && isValidId(statementId) && isVerifiedSession() &&
+          isValidDisputeStatement(incoming()) &&
+          incoming().disputeId == disputeId &&
+          incoming().authorUid == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            (
+              (
+                isAuthorizedDisputeHandler(get(/databases/$(database)/documents/disputes/$(disputeId)).data) ||
+                (
+                  get(/databases/$(database)/documents/disputes/$(disputeId)).data.appealStatus in ['requested', 'reopened'] &&
+                  isIndependentAppealHandler(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+                )
+              ) &&
+              incoming().partySide == 'admin'
+            ) ||
+            (
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.complainantUid == request.auth.uid &&
+              incoming().partySide == 'complainant'
+            ) ||
+            (
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid != '' &&
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid == request.auth.uid &&
+              incoming().partySide == 'respondent'
+            )
+          );
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Photo, Video & Document Evidence (Immutable)
+      match /evidence/{evidenceId} {
+        allow get: if isValidId(disputeId) && isValidId(evidenceId) && isSignedIn() && (
+          isAdmin() ||
+          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+        );
+        allow list: if isValidId(disputeId) && isSignedIn() && (
+          isAdmin() ||
+          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+        );
+        allow create: if isValidId(disputeId) && isValidId(evidenceId) && isVerifiedSession() &&
+          isValidDisputeEvidence(incoming()) &&
+          incoming().disputeId == disputeId &&
+          incoming().uploaderUid == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            (
+              isAuthorizedDisputeHandler(get(/databases/$(database)/documents/disputes/$(disputeId)).data) &&
+              incoming().partySide == 'admin'
+            ) ||
+            (
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.complainantUid == request.auth.uid &&
+              incoming().partySide == 'complainant'
+            ) ||
+            (
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid != '' &&
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid == request.auth.uid &&
+              incoming().partySide == 'respondent'
+            )
+          );
+        allow update, delete: if false;
+      }
+
+      // Subcollection: Tamper-Proof Chronological Audit Trail (Immutable)
+      match /audit_trail/{logId} {
+        allow get: if isValidId(disputeId) && isValidId(logId) && isSignedIn() && (
+          isAdmin() ||
+          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+        );
+        allow list: if isValidId(disputeId) && isSignedIn() && (
+          isAdmin() ||
+          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+        );
+        allow create: if isValidId(disputeId) && isValidId(logId) && isVerifiedSession() &&
+          isValidDisputeAuditEntry(incoming()) &&
+          incoming().disputeId == disputeId &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().createdAt == request.time && (
+            (isAdmin() && incoming().actorSide == 'admin') ||
+            (
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.complainantUid == request.auth.uid &&
+              incoming().actorSide == 'complainant'
+            ) ||
+            (
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid != '' &&
+              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid == request.auth.uid &&
+              incoming().actorSide == 'respondent'
+            )
+          );
+        allow update, delete: if false;
+      }
+    }
+
+    // Confidential Complainant Contact Vault (PII Isolated - Complainant Owner & Verified Admin ONLY)
+    match /disputes_private_contact/{disputeId} {
+      allow get: if isValidId(disputeId) && isSignedIn() && (existing().complainantUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().complainantUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(disputeId) && isVerifiedSession() &&
+        isValidDisputePrivateContact(incoming()) &&
+        incoming().disputeId == disputeId &&
+        incoming().complainantUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/disputes/$(disputeId));
+      allow update, delete: if false;
+    }
+  }
+}

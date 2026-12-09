@@ -1,0 +1,386 @@
+{
+  "entities": {
+    "VerificationPublicProfile": {
+      "title": "Verification Public Profile",
+      "description": "Publicly queryable verification badge and non-PII work summary for Workers and Employers. Contains zero Aadhaar, PAN, or private phone numbers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "accountRole": { "type": "string", "enum": ["worker", "farmer", "contractor", "company", "homeowner"] },
+        "mobileVerified": { "type": "boolean" },
+        "identityVerified": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["unverified", "pending_review", "approved", "rejected", "suspended", "blocked"] },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "businessType": { "type": "string", "maxLength": 80 },
+        "skillsSummary": { "type": "string", "maxLength": 240 },
+        "experienceYears": { "type": "number" },
+        "available": { "type": "boolean" },
+        "consentAccepted": { "type": "boolean" },
+        "adminRemarks": { "type": "string", "maxLength": 300 },
+        "lastAuditActionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "accountRole", "mobileVerified", "identityVerified", "verificationStatus", "available", "consentAccepted", "createdAt", "updatedAt"]
+    },
+    "PrivateKycVault": {
+      "title": "Private KYC Vault",
+      "description": "Strictly private masked identity and verification metadata readable ONLY by the document owner and verified Admin.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phoneMasked": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "phoneVerifiedByOtp": { "type": "boolean" },
+        "aadhaarLast4": { "type": "string", "maxLength": 4, "pattern": "^([0-9]{4})?$" },
+        "aadhaarMasked": { "type": "string", "maxLength": 24 },
+        "panMasked": { "type": "string", "maxLength": 20 },
+        "businessRegRef": { "type": "string", "maxLength": 64 },
+        "consentAccepted": { "type": "boolean" },
+        "consentLanguage": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "phoneMasked", "phoneVerifiedByOtp", "consentAccepted", "createdAt", "updatedAt"]
+    },
+    "VerificationRequest": {
+      "title": "Verification Request",
+      "description": "Worker or Employer verification submission awaiting Admin review (Approval / Rejection).",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "applicantName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "applicantRole": { "type": "string", "enum": ["worker", "farmer", "contractor", "company", "homeowner"] },
+        "mobileVerified": { "type": "boolean" },
+        "hasOptionalAadhaar": { "type": "boolean" },
+        "aadhaarMasked": { "type": "string", "maxLength": 24 },
+        "hasOptionalPan": { "type": "boolean" },
+        "panMasked": { "type": "string", "maxLength": 20 },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "businessInfo": { "type": "string", "maxLength": 240 },
+        "skills": { "type": "string", "maxLength": 240 },
+        "experienceYears": { "type": "number" },
+        "consentAccepted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "reviewedBy": { "type": "string", "maxLength": 120 },
+        "lastAuditActionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "applicantName", "applicantRole", "mobileVerified", "hasOptionalAadhaar", "hasOptionalPan", "consentAccepted", "status", "createdAt", "updatedAt"]
+    },
+    "FraudReport": {
+      "title": "Fraud Report",
+      "description": "Report for fake job postings, fake user profiles, or fraud complaints with Admin investigation tracking.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "reporterRole": { "type": "string", "maxLength": 30 },
+        "reportType": { "type": "string", "enum": ["fake_job", "fake_profile", "fraud_complaint"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "reasonCategory": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 600 },
+        "status": { "type": "string", "enum": ["submitted", "under_review", "action_taken", "dismissed"] },
+        "actionTaken": { "type": "string", "enum": ["none", "warning_issued", "job_removed", "account_suspended", "account_blocked"] },
+        "adminResolutionNote": { "type": "string", "maxLength": 400 },
+        "lastAuditActionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "reporterName", "reportType", "targetId", "targetName", "reasonCategory", "description", "status", "actionTaken", "createdAt", "updatedAt"]
+    },
+    "AdminAuditAction": {
+      "title": "Admin Audit Action",
+      "description": "Immutable log of Admin verification approvals, rejections, account suspensions, blocks, and fraud report actions.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "actionType": {
+          "type": "string",
+          "enum": [
+            "approve_verification",
+            "reject_verification",
+            "suspend_account",
+            "block_account",
+            "unblock_account",
+            "resolve_report",
+            "remove_job",
+            "dispute_start_review",
+            "dispute_link_respondent",
+            "dispute_resolve",
+            "dispute_reject",
+            "dispute_reopen_appeal",
+            "dispute_uphold_appeal",
+            "dispute_escalate_authority",
+            "dispute_coi_declared",
+            "dispute_recused",
+            "dispute_reassigned_neutral",
+            "integrity_review_started",
+            "integrity_action_taken",
+            "appoint_neutral_admin",
+            "update_admin_charter"
+          ]
+        },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "targetName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "actionType", "targetId", "targetName", "reason", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "Admin Record",
+      "description": "Authorized admin role document keyed by Firebase Auth UID with documented powers and responsibilities.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "roleTitle": { "type": "string", "enum": ["Lead Admin", "Neutral Ombudsman Admin", "Fairness Review Officer"] },
+        "active": { "type": "boolean" },
+        "powersSummary": { "type": "string", "maxLength": 400 },
+        "responsibilitiesSummary": { "type": "string", "maxLength": 400 },
+        "appointedByEmail": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "active", "createdAt"]
+    },
+    "AdminDirectoryPublic": {
+      "title": "Public Non-PII Admin Directory",
+      "description": "PII-free active administrator display directory readable by signed-in users so Whistleblower integrity reports can lock out named Admins without exposing emails or internal details.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "roleTitle": { "type": "string", "enum": ["Lead Admin", "Neutral Ombudsman Admin", "Fairness Review Officer"] },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "roleTitle", "active", "createdAt", "updatedAt"]
+    },
+    "DisputeCase": {
+      "title": "Dispute Case",
+      "description": "Case-safe dispute record containing no complainant private phone, email, or home address. Supports two-party statements, investigation gating, COI recusal & neutral assignment, decisions, appeals, and criminal authority escalation.",
+      "type": "object",
+      "properties": {
+        "caseNumber": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "complainantUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "complainantAlias": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "complainantRole": { "type": "string", "enum": ["worker", "farmer_worker", "farmer_employer", "farmer", "contractor", "company", "homeowner"] },
+        "respondentUid": { "type": "string", "maxLength": 128 },
+        "respondentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "respondentRole": { "type": "string", "enum": ["worker", "farmer_worker", "farmer_employer", "farmer", "contractor", "company", "homeowner"] },
+        "jobReference": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["unpaid_wages", "payment_delay", "wrong_work", "misconduct", "accident", "fraud", "other"] },
+        "severity": { "type": "string", "enum": ["standard", "serious_criminal"] },
+        "status": { "type": "string", "enum": ["pending", "under_review", "resolved", "rejected"] },
+        "subject": { "type": "string", "minLength": 4, "maxLength": 140 },
+        "complainantStatement": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "respondentStatement": { "type": "string", "maxLength": 1500 },
+        "respondentRepliedAt": { "type": "string", "maxLength": 40 },
+        "bothSidesReviewed": { "type": "boolean" },
+        "investigationStartedBy": { "type": "string", "maxLength": 120 },
+        "decisionOutcome": { "type": "string", "enum": ["none", "complainant_upheld", "partial_settlement", "respondent_cleared", "rejected_insufficient_proof", "escalated_to_authority"] },
+        "decisionReason": { "type": "string", "maxLength": 1000 },
+        "decidedByUid": { "type": "string", "maxLength": 128 },
+        "decidedByEmail": { "type": "string", "maxLength": 120 },
+        "decidedAt": { "type": "string", "maxLength": 40 },
+        "criminalEscalationFlagged": { "type": "boolean" },
+        "escalationAuthority": { "type": "string", "maxLength": 120 },
+        "escalationReferenceNo": { "type": "string", "maxLength": 80 },
+        "escalationNotes": { "type": "string", "maxLength": 600 },
+        "appealStatus": { "type": "string", "enum": ["none", "requested", "reopened", "final_upheld"] },
+        "appealByUid": { "type": "string", "maxLength": 128 },
+        "appealReason": { "type": "string", "maxLength": 800 },
+        "appealSubmittedAt": { "type": "string", "maxLength": 40 },
+        "appealAdminNote": { "type": "string", "maxLength": 600 },
+        "appealDecidedByUid": { "type": "string", "maxLength": 128 },
+        "appealDecidedByEmail": { "type": "string", "maxLength": 120 },
+        "coiStatus": { "type": "string", "enum": ["pending_declaration", "clear", "recused", "reassigned_neutral"] },
+        "coiDeclaredByUid": { "type": "string", "maxLength": 128 },
+        "coiDeclarationNote": { "type": "string", "maxLength": 300 },
+        "recusedAdminUid": { "type": "string", "maxLength": 128 },
+        "recusedReason": { "type": "string", "maxLength": 400 },
+        "assignedAdminUid": { "type": "string", "maxLength": 128 },
+        "assignedAdminLabel": { "type": "string", "maxLength": 100 },
+        "biasObjectionByUid": { "type": "string", "maxLength": 128 },
+        "biasObjectionReason": { "type": "string", "maxLength": 500 },
+        "lastAuditActionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["caseNumber", "complainantUid", "complainantAlias", "complainantRole", "respondentUid", "respondentName", "respondentRole", "category", "severity", "status", "subject", "complainantStatement", "bothSidesReviewed", "decisionOutcome", "criminalEscalationFlagged", "appealStatus", "createdAt", "updatedAt"]
+    },
+    "DisputePrivateContact": {
+      "title": "Dispute Private Contact",
+      "description": "Strictly isolated confidential contact & address details of complainant, readable ONLY by the complainant and verified Admin.",
+      "type": "object",
+      "properties": {
+        "disputeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "complainantUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "complainantRealName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "complainantPhoneMasked": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "complainantEmailMasked": { "type": "string", "maxLength": 100 },
+        "incidentLocationDetail": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["disputeId", "complainantUid", "complainantRealName", "complainantPhoneMasked", "createdAt", "updatedAt"]
+    },
+    "DisputeStatement": {
+      "title": "Dispute Statement",
+      "description": "Immutable chronological statement, right-of-reply response, investigation notice, decision note, or appeal entry.",
+      "type": "object",
+      "properties": {
+        "disputeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partySide": { "type": "string", "enum": ["complainant", "respondent", "admin"] },
+        "authorDisplay": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "statementType": { "type": "string", "enum": ["initial", "reply", "counter_evidence", "investigation_notice", "decision_note", "appeal"] },
+        "message": { "type": "string", "minLength": 3, "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["disputeId", "authorUid", "partySide", "authorDisplay", "statementType", "message", "createdAt"]
+    },
+    "DisputeEvidence": {
+      "title": "Dispute Evidence",
+      "description": "Immutable photo, video, or document evidence metadata with SHA-256 fingerprint and validated HTTPS storage URL.",
+      "type": "object",
+      "properties": {
+        "disputeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploaderUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partySide": { "type": "string", "enum": ["complainant", "respondent", "admin"] },
+        "mediaType": { "type": "string", "enum": ["photo", "video", "document"] },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "mimeType": { "type": "string", "minLength": 3, "maxLength": 80 },
+        "fileSizeBytes": { "type": "number" },
+        "sha256Hash": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "storageUrl": { "type": "string", "maxLength": 500 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["disputeId", "uploaderUid", "partySide", "mediaType", "fileName", "mimeType", "fileSizeBytes", "sha256Hash", "caption", "createdAt"]
+    },
+    "DisputeAuditEntry": {
+      "title": "Dispute Audit Entry",
+      "description": "Immutable audit trail recording every filing, evidence upload, investigation start, decision, escalation, and appeal.",
+      "type": "object",
+      "properties": {
+        "disputeId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorSide": { "type": "string", "enum": ["complainant", "respondent", "admin"] },
+        "actorLabel": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "details": { "type": "string", "minLength": 3, "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["disputeId", "actorUid", "actorSide", "actorLabel", "action", "details", "createdAt"]
+    },
+    "IntegrityReport": {
+      "title": "Integrity & Anti-Coercion Report",
+      "description": "Tamper-proof whistleblower report for bribery demands, forced complaint withdrawal/coercion, relative favoritism, personal vendetta, or privacy breaches.",
+      "type": "object",
+      "properties": {
+        "reporterUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterAlias": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "reportCategory": { "type": "string", "enum": ["bribery_demand", "forced_withdrawal", "favoritism_bias", "personal_vendetta", "evidence_tampering", "privacy_breach"] },
+        "relatedDisputeId": { "type": "string", "maxLength": 128 },
+        "accusedRole": { "type": "string", "enum": ["admin", "employer", "contractor", "farmer_employer", "company", "other"] },
+        "accusedAdminUid": { "type": "string", "maxLength": 128 },
+        "accusedName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "evidenceSummary": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["submitted", "under_independent_review", "escalated_vigilance", "action_taken", "closed_unfounded"] },
+        "neutralReviewerUid": { "type": "string", "maxLength": 128 },
+        "neutralReviewerEmail": { "type": "string", "maxLength": 120 },
+        "resolutionReason": { "type": "string", "maxLength": 800 },
+        "externalAuthorityRef": { "type": "string", "maxLength": 120 },
+        "lastAuditActionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterUid", "reporterAlias", "reportCategory", "accusedRole", "accusedName", "description", "status", "createdAt", "updatedAt"]
+    },
+    "AdminCharter": {
+      "title": "Admin Powers & Accountability Charter",
+      "description": "Published record of authorized Admin powers, prohibitions, conflict-of-interest duties, and ethical accountability standards.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "updatedByUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedByEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "powersList": { "type": "array" },
+        "prohibitionsList": { "type": "array" },
+        "responsibilitiesList": { "type": "array" },
+        "escalationPolicy": { "type": "string", "minLength": 10, "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "updatedByUid", "updatedByEmail", "powersList", "prohibitionsList", "responsibilitiesList", "escalationPolicy", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/verification_public/{userId}": {
+      "schema": { "$ref": "#/entities/VerificationPublicProfile" },
+      "description": "Public verification badge summaries without any PII."
+    },
+    "/users_private_kyc/{userId}": {
+      "schema": { "$ref": "#/entities/PrivateKycVault" },
+      "description": "Confidential KYC vault (masked Aadhaar/PAN, phone verification proof) accessible only to owner and Admin."
+    },
+    "/verification_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/VerificationRequest" },
+      "description": "Submitted worker/employer verification requests for Admin review."
+    },
+    "/fraud_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/FraudReport" },
+      "description": "Fake job, fake profile, and fraud complaints with reporter status visibility."
+    },
+    "/admin_actions/{actionId}": {
+      "schema": { "$ref": "#/entities/AdminAuditAction" },
+      "description": "Immutable audit records of all Admin moderation and verification decisions."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized platform administrators (Lead Admin management only)."
+    },
+    "/admin_directory_public/{uid}": {
+      "schema": { "$ref": "#/entities/AdminDirectoryPublic" },
+      "description": "Non-PII directory of active Admins enabling signed-in citizens to target accusedAdminUid in integrity reports."
+    },
+    "/disputes/{disputeId}": {
+      "schema": { "$ref": "#/entities/DisputeCase" },
+      "description": "Fair two-party Dispute Management cases accessible only to Complainant, linked Respondent, and verified Admin."
+    },
+    "/disputes_private_contact/{disputeId}": {
+      "schema": { "$ref": "#/entities/DisputePrivateContact" },
+      "description": "Confidential complainant contact & incident address vault accessible ONLY to complainant owner and verified Admin."
+    },
+    "/disputes/{disputeId}/statements/{statementId}": {
+      "schema": { "$ref": "#/entities/DisputeStatement" },
+      "description": "Immutable statement and reply log for a dispute."
+    },
+    "/disputes/{disputeId}/evidence/{evidenceId}": {
+      "schema": { "$ref": "#/entities/DisputeEvidence" },
+      "description": "Immutable photo, video, and document evidence metadata for a dispute."
+    },
+    "/disputes/{disputeId}/audit_trail/{logId}": {
+      "schema": { "$ref": "#/entities/DisputeAuditEntry" },
+      "description": "Tamper-proof chronological audit trail for every dispute action."
+    },
+    "/integrity_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/IntegrityReport" },
+      "description": "Confidential reports against bribery, forced withdrawal/coercion, favoritism, vendetta, or privacy leaks."
+    },
+    "/admin_charter/{charterId}": {
+      "schema": { "$ref": "#/entities/AdminCharter" },
+      "description": "Official documented charter defining Admin powers, limits, and accountability responsibilities."
+    }
+  }
+}

@@ -5,11 +5,15 @@ import { X, AlertTriangle, BellRing, HeartPulse, Zap, CheckCircle, Truck, PhoneC
 interface EmergencyBroadcastModalProps {
   language: Language;
   onClose: () => void;
+  onOpenComplaint?: () => void;
+  onOpenInsuranceClaim?: () => void;
 }
 
 export const EmergencyBroadcastModal: React.FC<EmergencyBroadcastModalProps> = ({
   language,
   onClose,
+  onOpenComplaint,
+  onOpenInsuranceClaim,
 }) => {
   const [emergencyType, setEmergencyType] = useState<'accident' | 'electrician' | 'ambulance'>('accident');
   const [radius, setRadius] = useState<number>(5); // km
@@ -61,6 +65,19 @@ export const EmergencyBroadcastModal: React.FC<EmergencyBroadcastModalProps> = (
             >
               <ShieldAlert className="w-5 h-5 text-red-500" />
               <span>🛡️ {language === 'hi' ? 'इमरजेंसी हेल्पलाइन (112)' : 'Emergency 112'}</span>
+            </a>
+          </div>
+
+          {/* Labour, ESIC & Fraud Helplines */}
+          <div className="bg-slate-50 border border-slate-200 rounded-2xl p-3 flex flex-wrap gap-2 justify-between text-[11px] font-bold">
+            <a href="tel:14434" className="text-emerald-800 hover:underline">
+              👷 {language === 'hi' ? 'श्रम हेल्पलाइन: 14434' : 'Labour Help: 14434'}
+            </a>
+            <a href="tel:1800112526" className="text-teal-800 hover:underline">
+              🏥 ESIC: 1800-11-2526
+            </a>
+            <a href="tel:1930" className="text-indigo-800 hover:underline">
+              ⚠️ {language === 'hi' ? 'ठगी शिकायत: 1930' : 'Fraud Help: 1930'}
             </a>
           </div>
 
@@ -163,6 +180,35 @@ export const EmergencyBroadcastModal: React.FC<EmergencyBroadcastModalProps> = (
               </form>
             )}
           </div>
+
+          {(onOpenComplaint || onOpenInsuranceClaim) && (
+            <div className="border-t border-slate-200 pt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {onOpenComplaint && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenComplaint();
+                  }}
+                  className="py-2.5 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  ⚠️ {language === 'hi' ? 'दुर्घटना शिकायत दर्ज करें' : 'File Accident Complaint'}
+                </button>
+              )}
+              {onOpenInsuranceClaim && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onOpenInsuranceClaim();
+                  }}
+                  className="py-2.5 px-3 bg-teal-700 hover:bg-teal-800 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                >
+                  🏥 {language === 'hi' ? 'बीमा क्लेम सहायता लें' : 'Insurance Claim Help'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </div>

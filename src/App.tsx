@@ -1,9 +1,43 @@
 import React, { useState, useEffect } from 'react';
-import { UserRole, Language, Job, User, Workshop, Application, AppNotification } from './types';
+import {
+  UserRole,
+  Language,
+  Job,
+  User,
+  Workshop,
+  Application,
+  AppNotification,
+  WorkAgreement,
+  GpsCheckIn,
+  TermsVersion,
+  ConsentRecord,
+  WorkerPrivacySettings,
+  ContactRequest,
+  AdminLocationAccessRequest,
+  AdminPrivacyAuditEntry,
+  VerificationPublicProfile,
+  FraudReportType,
+  FarmerSubRole,
+} from './types';
+import { auth, type FirebaseAuthUser } from './firebase';
+import { fetchMyVerificationBundle } from './services/verificationService';
+import {
+  loadTermsVersions,
+  saveTermsVersions,
+  loadConsentRecords,
+  saveConsentRecords,
+} from './data/termsData';
 import { MOCK_JOBS, MOCK_USERS, MOCK_WORKSHOPS } from './data/mockData';
 import { getLanguageMeta, isRtlLanguage } from './data/languages';
 import { getTranslations } from './data/translations';
 import { getLocalizedJob } from './utils/translateJob';
+import {
+  DEFAULT_WORKER_PRIVACY,
+  INITIAL_ADMIN_AUDIT_LOGS,
+  INITIAL_CONTACT_REQUESTS,
+  PRIVACY_STORAGE_KEYS,
+  loadFromStorage,
+} from './utils/locationPrivacy';
 import { Header } from './components/Header';
 import { BottomNav } from './components/BottomNav';
 import { HomeScreen } from './components/HomeScreen';
@@ -18,7 +52,7 @@ import { VideoInterviewModal } from './components/VideoInterviewModal';
 import { FirebaseGuideModal } from './components/FirebaseGuideModal';
 import { EmergencyBroadcastModal } from './components/EmergencyBroadcastModal';
 import { PaymentHistoryScreen } from './components/PaymentHistoryScreen';
-import { TermsScreen } from './components/TermsScreen';
+import { TermsScreen, TermsSectionFilter } from './components/TermsScreen';
 import { AndroidFrame } from './components/AndroidFrame';
 import { GrievanceModal } from './components/GrievanceModal';
 import { FeedbackModal } from './components/FeedbackModal';
@@ -28,16 +62,28 @@ import { JobVacancyMapScreen } from './components/JobVacancyMapScreen';
 import { AppOpenAdModal } from './components/AppOpenAdModal';
 import { ApkDownloadModal } from './components/ApkDownloadModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { InsuranceClaimModal } from './components/InsuranceClaimModal';
+import { LoginScreen } from './components/LoginScreen';
+import { WorkAgreementModal } from './components/WorkAgreementModal';
+import { WorkerContactModal } from './components/WorkerContactModal';
+import { VerificationCenterModal } from './components/VerificationCenterModal';
+import { FraudReportModal } from './components/FraudReportModal';
+import { DisputeCenterModal } from './components/DisputeCenterModal';
+import { AdminCharterModal } from './components/AdminCharterModal';
 
 export default function App() {
   const [currentRole, setRole] = useState<UserRole>('worker');
+  const [farmerSubRole, setFarmerSubRoleState] = useState<FarmerSubRole>(() => {
+    const saved = localStorage.getItem('livejob_farmer_subrole') as FarmerSubRole | null;
+    return saved || 'both';
+  });
   const [language, setLanguageState] = useState<Language>(() => {
     const saved = localStorage.getItem('livejob_language') as Language | null;
     return saved || 'hi';
   });
   const [activeTab, setActiveTab] = useState<string>('home');
   const [jobs, setJobs] = useState<Job[]>(MOCK_JOBS);
-  const [workers] = useState<User[]>(MOCK_USERS);
+  const [baseWorkers, setBaseWorkers] = useState<User[]>(MOCK_USERS);
   const [workshops, setWorkshops] = useState<Workshop[]>(MOCK_WORKSHOPS);
   const [appliedJobIds, setAppliedJobIds] = useState<string[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
@@ -64,13 +110,124 @@ export default function App() {
   const [showFirebaseGuide, setShowFirebaseGuide] = useState<boolean>(false);
   const [showEmergencyBroadcast, setShowEmergencyBroadcast] = useState<boolean>(false);
   const [showTermsModal, setShowTermsModal] = useState<boolean>(false);
+  const [termsFocusSection, setTermsFocusSection] = useState<TermsSectionFilter>('all');
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(
+    () => localStorage.getItem('livejob_terms_accepted') === 'true'
+  );
   const [showGrievanceModal, setShowGrievanceModal] = useState<boolean>(false);
   const [showFeedbackModal, setShowFeedbackModal] = useState<boolean>(false);
   const [showAdModal, setShowAdModal] = useState<boolean>(false);
   const [showHeatmapModal, setShowHeatmapModal] = useState<boolean>(false);
   const [showApkModal, setShowApkModal] = useState<boolean>(false);
+  const [showInsuranceClaimModal, setShowInsuranceClaimModal] = useState<boolean>(false);
+  const [showRegistrationModal, setShowRegistrationModal] = useState<boolean>(false);
+  const [agreementJob, setAgreementJob] = useState<Job | null>(null);
+  const [workAgreements, setWorkAgreements] = useState<WorkAgreement[]>(() => {
+    try {
+      const raw = localStorage.getItem('livejob_work_agreements');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [gpsCheckIns, setGpsCheckIns] = useState<GpsCheckIn[]>(() => {
+    try {
+      const raw = localStorage.getItem('livejob_gps_checkins');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [blockedAccounts, setBlockedAccounts] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('livejob_blocked_accounts');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [termsVersions, setTermsVersions] = useState<TermsVersion[]>(() => loadTermsVersions());
+  const [consentRecords, setConsentRecords] = useState<ConsentRecord[]>(() => loadConsentRecords());
+  const latestTermsVersion = termsVersions[0];
+  const latestUserConsent = consentRecords[0] || null;
+  const [registeredProfile, setRegisteredProfile] = useState<{
+    name: string;
+    phoneOrEmail: string;
+  } | null>(() => {
+    try {
+      const raw = localStorage.getItem('livejob_registered_user');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [safetyJobContext, setSafetyJobContext] = useState<Job | null>(null);
   const [phoneFrameMode, setPhoneFrameMode] = useState<boolean>(false);
   const [initialSearchProf, setInitialSearchProf] = useState<string>('all');
+  const [postAgriMode, setPostAgriMode] = useState<boolean>(false);
+  const [mapCategoryFilter, setMapCategoryFilter] = useState<'all' | 'agriculture'>('all');
+
+  // Worker Location Privacy & Safety System State
+  const [workerPrivacyMap, setWorkerPrivacyMap] = useState<Record<string, WorkerPrivacySettings>>(() =>
+    loadFromStorage<Record<string, WorkerPrivacySettings>>(
+      PRIVACY_STORAGE_KEYS.WORKER_PRIVACY_MAP,
+      {}
+    )
+  );
+  const [contactRequests, setContactRequests] = useState<ContactRequest[]>(() =>
+    loadFromStorage<ContactRequest[]>(
+      PRIVACY_STORAGE_KEYS.CONTACT_REQUESTS,
+      INITIAL_CONTACT_REQUESTS
+    )
+  );
+  const [adminAccessRequests, setAdminAccessRequests] = useState<AdminLocationAccessRequest[]>(() =>
+    loadFromStorage<AdminLocationAccessRequest[]>(
+      PRIVACY_STORAGE_KEYS.ADMIN_ACCESS_REQUESTS,
+      []
+    )
+  );
+  const [adminAuditLogs, setAdminAuditLogs] = useState<AdminPrivacyAuditEntry[]>(() =>
+    loadFromStorage<AdminPrivacyAuditEntry[]>(
+      PRIVACY_STORAGE_KEYS.ADMIN_PRIVACY_AUDIT,
+      INITIAL_ADMIN_AUDIT_LOGS
+    )
+  );
+  const [completedJobIds, setCompletedJobIds] = useState<string[]>([]);
+  const [selectedWorkerForContact, setSelectedWorkerForContact] = useState<User | null>(null);
+  const [showVerificationCenter, setShowVerificationCenter] = useState<boolean>(false);
+  const [fraudReportTarget, setFraudReportTarget] = useState<{
+    type: FraudReportType;
+    job?: Job | null;
+    worker?: User | null;
+  } | null>(null);
+  const [showDisputeCenter, setShowDisputeCenter] = useState<boolean>(false);
+  const [adminCharterState, setAdminCharterState] = useState<{
+    open: boolean;
+    tab: 'charter' | 'report';
+    disputeId?: string;
+  }>({ open: false, tab: 'charter' });
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseAuthUser | null>(auth.currentUser);
+  const [liveVerificationProfile, setLiveVerificationProfile] =
+    useState<VerificationPublicProfile | null>(null);
+
+  useEffect(() => {
+    const unsub = auth.onAuthStateChanged((user) => {
+      setFirebaseUser(user);
+      if (user?.uid) {
+        void fetchMyVerificationBundle(user.uid)
+          .then((res) => setLiveVerificationProfile(res.publicProfile))
+          .catch(() => setLiveVerificationProfile(null));
+      } else {
+        setLiveVerificationProfile(null);
+      }
+    });
+    return unsub;
+  }, []);
+
+  const workers: User[] = baseWorkers.map((w) => ({
+    ...w,
+    privacy: workerPrivacyMap[w.id] || w.privacy || DEFAULT_WORKER_PRIVACY,
+  }));
 
   useEffect(() => {
     localStorage.setItem('livejob_language', language);
@@ -111,7 +268,348 @@ export default function App() {
     showToast(msg);
   };
 
-  const currentUser: User = workers[0];
+  const isCurrentMobileOtpVerified = Boolean(
+    firebaseUser?.phoneNumber || liveVerificationProfile?.mobileVerified
+  );
+  const isCurrentIdentityVerified = Boolean(
+    liveVerificationProfile?.identityVerified &&
+      liveVerificationProfile?.verificationStatus === 'approved'
+  );
+
+  const currentUser: User = {
+    ...workers[0],
+    name:
+      liveVerificationProfile?.displayName ||
+      registeredProfile?.name ||
+      firebaseUser?.displayName ||
+      workers[0].name,
+    phone:
+      firebaseUser?.phoneNumber ||
+      registeredProfile?.phoneOrEmail ||
+      firebaseUser?.email ||
+      workers[0].phone,
+    role: currentRole,
+    mobileVerified: isCurrentMobileOtpVerified,
+    identityVerified: isCurrentIdentityVerified,
+    verified: isCurrentIdentityVerified,
+    verificationStatus: liveVerificationProfile?.verificationStatus || 'unverified',
+  };
+
+  const currentWorkerPrivacy: WorkerPrivacySettings =
+    workerPrivacyMap[currentUser.id] || currentUser.privacy || DEFAULT_WORKER_PRIVACY;
+
+  const activeViewerId =
+    currentRole === 'farmer'
+      ? 'user_farmer_1'
+      : currentRole === 'company'
+      ? 'user_2'
+      : currentRole === 'contractor'
+      ? 'user_3'
+      : currentRole === 'homeowner'
+      ? 'user_4'
+      : currentUser.id;
+
+  const activeViewerName =
+    baseWorkers.find((w) => w.id === activeViewerId)?.name || currentUser.name;
+
+  const updateWorkerPrivacy = (workerId: string, patch: Partial<WorkerPrivacySettings>) => {
+    const nowStr = `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+    setWorkerPrivacyMap((prev) => {
+      const existing = prev[workerId] || DEFAULT_WORKER_PRIVACY;
+      const nextMap: Record<string, WorkerPrivacySettings> = {
+        ...prev,
+        [workerId]: {
+          ...existing,
+          ...patch,
+          consentUpdatedAt: nowStr,
+        },
+      };
+      localStorage.setItem(PRIVACY_STORAGE_KEYS.WORKER_PRIVACY_MAP, JSON.stringify(nextMap));
+      return nextMap;
+    });
+  };
+
+  const handleToggleLocationConsent = (allow: boolean) => {
+    updateWorkerPrivacy(currentUser.id, {
+      locationSharingConsent: allow,
+      revokedAt: allow ? undefined : new Date().toISOString().split('T')[0],
+    });
+    const msg = allow
+      ? language === 'hi'
+        ? '📍 आपकी स्पष्ट सहमति से अनुमानित (~1.5 km) लोकेशन ON हो गई है।'
+        : '📍 Approximate location (~1.5 km zone) enabled with your consent.'
+      : language === 'hi'
+      ? '🔒 आपकी लोकेशन OFF कर दी गई है।'
+      : '🔒 Location sharing turned OFF.';
+    pushNotification('privacy', msg);
+    showToast(msg);
+  };
+
+  const handleRevokeLocationConsent = () => {
+    updateWorkerPrivacy(currentUser.id, {
+      locationSharingConsent: false,
+      allowAdminEmergencyAccess: false,
+      revokedAt: new Date().toISOString().split('T')[0],
+    });
+    const msg =
+      language === 'hi'
+        ? '🚫 लोकेशन अनुमति वापस ली गई — पब्लिक मैप से आपकी लोकेशन तुरंत हटा दी गई है।'
+        : '🚫 Location consent revoked — your pin is hidden from public maps.';
+    pushNotification('privacy', msg);
+    showToast(msg);
+  };
+
+  const handleToggleWorkerAvailability = (avail: boolean) => {
+    setBaseWorkers((prev) =>
+      prev.map((w) => (w.id === currentUser.id ? { ...w, available: avail } : w))
+    );
+    showToast(
+      avail
+        ? language === 'hi'
+          ? '✅ कार्य उपलब्धता ON की गई'
+          : '✅ Availability set to ON'
+        : language === 'hi'
+        ? '⏸️ कार्य उपलब्धता OFF की गई'
+        : '⏸️ Availability set to OFF'
+    );
+  };
+
+  const handleCompleteWork = (job: Job) => {
+    setCompletedJobIds((prev) => (prev.includes(job.id) ? prev : [...prev, job.id]));
+    if (currentWorkerPrivacy.autoDisableAvailabilityOnComplete) {
+      setBaseWorkers((prev) =>
+        prev.map((w) => (w.id === currentUser.id ? { ...w, available: false } : w))
+      );
+      const msg =
+        language === 'hi'
+          ? `✅ काम पूरा हुआ (${job.titleHi || job.title}) — आपकी उपलब्धता स्वतः OFF कर दी गई है।`
+          : `✅ Work completed (${job.title}) — availability automatically turned OFF.`;
+      pushNotification('privacy', msg, job.title);
+      showToast(msg);
+    } else {
+      showToast(
+        language === 'hi' ? '✅ काम पूरा हुआ दर्ज किया गया।' : '✅ Work marked completed.'
+      );
+    }
+  };
+
+  const handleSendContactRequest = (payload: {
+    worker: User;
+    jobTitle: string;
+    proposedDailyWage: number;
+    workAreaApprox: string;
+    message: string;
+  }) => {
+    const nowStr = `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+    const newReq: ContactRequest = {
+      id: `creq_${Date.now()}`,
+      workerId: payload.worker.id,
+      workerName: payload.worker.name,
+      workerProfession: payload.worker.profession || 'worker',
+      employerId: activeViewerId,
+      employerName: activeViewerName,
+      employerRole: currentRole,
+      employerVerified: true,
+      jobTitle: payload.jobTitle,
+      proposedDailyWage: payload.proposedDailyWage,
+      workAreaApprox: payload.workAreaApprox,
+      message: payload.message,
+      status: 'pending',
+      createdAt: nowStr,
+    };
+    setContactRequests((prev) => {
+      const next = [newReq, ...prev];
+      localStorage.setItem(PRIVACY_STORAGE_KEYS.CONTACT_REQUESTS, JSON.stringify(next));
+      return next;
+    });
+    const msg =
+      language === 'hi'
+        ? `📩 ${payload.worker.name} को Contact Request भेजा गया — स्वीकृति पर नंबर दिखेगा।`
+        : `📩 Contact Request sent to ${payload.worker.name} — phone unlocks after approval.`;
+    pushNotification('contact_request', msg, payload.jobTitle);
+    showToast(msg);
+  };
+
+  const handleRespondContactRequest = (
+    requestId: string,
+    action: 'accepted' | 'rejected' | 'revoked'
+  ) => {
+    const respondedAt = `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString(
+      [],
+      { hour: '2-digit', minute: '2-digit' }
+    )}`;
+    setContactRequests((prev) => {
+      const next = prev.map((r) =>
+        r.id === requestId ? { ...r, status: action, respondedAt } : r
+      );
+      localStorage.setItem(PRIVACY_STORAGE_KEYS.CONTACT_REQUESTS, JSON.stringify(next));
+      return next;
+    });
+    const msg =
+      action === 'accepted'
+        ? language === 'hi'
+          ? '✅ संपर्क अनुरोध स्वीकार किया गया — केवल इस नियोक्ता को फोन दिखेगा।'
+          : '✅ Contact Request accepted.'
+        : language === 'hi'
+        ? '🔒 संपर्क अनुरोध अस्वीकार / रद्द किया गया — फोन नंबर गोपनीय है।'
+        : '🔒 Contact Request declined/revoked — phone remains hidden.';
+    pushNotification('contact_request', msg);
+    showToast(msg);
+  };
+
+  const handleRequestAdminLocationPermission = (payload: {
+    worker: User;
+    adminName: string;
+    validPurpose: AdminLocationAccessRequest['validPurpose'];
+    reasonNote: string;
+  }) => {
+    const nowStr = `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+    const newReq: AdminLocationAccessRequest = {
+      id: `admin_req_${Date.now()}`,
+      workerId: payload.worker.id,
+      workerName: payload.worker.name,
+      adminName: payload.adminName,
+      validPurpose: payload.validPurpose,
+      reasonNote: payload.reasonNote,
+      status: 'pending',
+      requestedAt: nowStr,
+    };
+    setAdminAccessRequests((prev) => {
+      const next = [newReq, ...prev];
+      localStorage.setItem(PRIVACY_STORAGE_KEYS.ADMIN_ACCESS_REQUESTS, JSON.stringify(next));
+      return next;
+    });
+    const auditEntry: AdminPrivacyAuditEntry = {
+      id: `audit_${Date.now()}`,
+      adminName: payload.adminName,
+      workerId: payload.worker.id,
+      workerName: payload.worker.name,
+      validPurpose: payload.validPurpose,
+      reasonNote: payload.reasonNote,
+      workerConsentPresent: false,
+      outcome: 'requested_permission',
+      timestamp: nowStr,
+    };
+    setAdminAuditLogs((prev) => {
+      const next = [auditEntry, ...prev];
+      localStorage.setItem(PRIVACY_STORAGE_KEYS.ADMIN_PRIVACY_AUDIT, JSON.stringify(next));
+      return next;
+    });
+    showToast(
+      language === 'hi'
+        ? `📩 ${payload.worker.name} को Admin लोकेशन अनुमति अनुरोध भेजा गया।`
+        : `📩 Admin location request sent to ${payload.worker.name}.`
+    );
+  };
+
+  const handleRespondAdminAccessRequest = (
+    requestId: string,
+    action: 'approved' | 'denied'
+  ) => {
+    const respondedAt = new Date().toISOString().split('T')[0];
+    setAdminAccessRequests((prev) => {
+      const next = prev.map((r) =>
+        r.id === requestId ? { ...r, status: action, respondedAt } : r
+      );
+      localStorage.setItem(PRIVACY_STORAGE_KEYS.ADMIN_ACCESS_REQUESTS, JSON.stringify(next));
+      return next;
+    });
+    if (action === 'approved') {
+      updateWorkerPrivacy(currentUser.id, { allowAdminEmergencyAccess: true });
+    }
+    showToast(
+      action === 'approved'
+        ? language === 'hi'
+          ? '✅ अस्थायी Admin सुरक्षा पहुँच स्वीकृत।'
+          : '✅ Temporary Admin safety access approved.'
+        : language === 'hi'
+        ? '🚫 Admin लोकेशन अनुरोध अस्वीकार किया गया।'
+        : '🚫 Admin location request denied.'
+    );
+  };
+
+  const handleLogAdminLocationCheck = (
+    entry: Omit<AdminPrivacyAuditEntry, 'id' | 'timestamp'>
+  ) => {
+    const nowStr = `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+    const fullEntry: AdminPrivacyAuditEntry = {
+      ...entry,
+      id: `audit_${Date.now()}`,
+      timestamp: nowStr,
+    };
+    setAdminAuditLogs((prev) => {
+      const next = [fullEntry, ...prev];
+      localStorage.setItem(PRIVACY_STORAGE_KEYS.ADMIN_PRIVACY_AUDIT, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleSetFarmerSubRole = (sub: FarmerSubRole) => {
+    setFarmerSubRoleState(sub);
+    localStorage.setItem('livejob_farmer_subrole', sub);
+    setRole('farmer');
+    showToast(
+      sub === 'farmer_worker'
+        ? language === 'hi'
+          ? '🌱 किसान भूमिका: Farmer Worker सक्रिय'
+          : '🌱 Farmer Role switched to: Farmer Worker'
+        : sub === 'farmer_employer'
+        ? language === 'hi'
+          ? '🚜 किसान भूमिका: Farmer Employer सक्रिय'
+          : '🚜 Farmer Role switched to: Farmer Employer'
+        : language === 'hi'
+        ? '🤝 किसान भूमिका: Worker और Employer दोनों सक्रिय'
+        : '🤝 Farmer Dual Role: Worker & Employer Both Active'
+    );
+  };
+
+  const openTermsModal = (section: TermsSectionFilter = 'all') => {
+    setTermsFocusSection(section);
+    setShowTermsModal(true);
+  };
+
+  const logUserConsent = (
+    userName: string,
+    phoneOrEmail: string,
+    role: UserRole,
+    acceptedVersion: string,
+    source: ConsentRecord['source'],
+    consentFarmerSubRole?: FarmerSubRole
+  ) => {
+    const entry: ConsentRecord = {
+      id: `consent_${Date.now()}`,
+      userName,
+      phoneOrEmail,
+      role,
+      ...(role === 'farmer' ? { farmerSubRole: consentFarmerSubRole || farmerSubRole } : {}),
+      acceptedVersion,
+      acceptedAt: `${new Date().toISOString().split('T')[0]} ${new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })}`,
+      language,
+      source,
+    };
+    setConsentRecords((prev) => {
+      const next = [entry, ...prev];
+      saveConsentRecords(next);
+      return next;
+    });
+    localStorage.setItem('livejob_terms_accepted', 'true');
+    setTermsAccepted(true);
+  };
 
   const handleApplyJob = (jobId: string, note?: string, workerLanguage?: Language) => {
     const t = getTranslations(language);
@@ -152,9 +650,52 @@ export default function App() {
     showToast(t.notifVacancyClosed);
   };
 
+  const handleGpsCheckIn = (job: Job) => {
+    const saveCheckIn = (lat: number, lng: number) => {
+      const entry: GpsCheckIn = {
+        id: `gps_${Date.now()}`,
+        jobId: job.id,
+        jobTitle: language === 'hi' ? job.titleHi || job.title : job.title,
+        siteAddress: job.location.address,
+        lat,
+        lng,
+        checkedInAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setGpsCheckIns((prev) => {
+        const next = [entry, ...prev.filter((c) => c.jobId !== job.id)];
+        localStorage.setItem('livejob_gps_checkins', JSON.stringify(next));
+        return next;
+      });
+      showToast(
+        language === 'hi'
+          ? `📍 GPS साइट चेक-इन दर्ज हुआ (${job.location.address})`
+          : `📍 GPS Site Check-In recorded (${job.location.address})`
+      );
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => saveCheckIn(pos.coords.latitude, pos.coords.longitude),
+        () => saveCheckIn(job.location.lat, job.location.lng),
+        { timeout: 3000 }
+      );
+    } else {
+      saveCheckIn(job.location.lat, job.location.lng);
+    }
+  };
+
+  const activeJobs = jobs.filter((j) => !blockedAccounts.includes(j.employerName));
+
   const navigateSearchWithProf = (profId: string) => {
     setInitialSearchProf(profId);
     setActiveTab('search');
+  };
+
+  const handleBottomNavChange = (tab: string) => {
+    if (tab === 'post') setPostAgriMode(false);
+    if (tab === 'vacancy_map') setMapCategoryFilter('all');
+    if (tab === 'search') setInitialSearchProf('all');
+    setActiveTab(tab);
   };
 
   const content = (
@@ -165,15 +706,36 @@ export default function App() {
       <Header
         currentRole={currentRole}
         setRole={setRole}
+        farmerSubRole={farmerSubRole}
+        setFarmerSubRole={handleSetFarmerSubRole}
         language={language}
         setLanguage={handleSetLanguage}
         onOpenFirebaseGuide={() => setShowFirebaseGuide(true)}
         phoneFrameMode={phoneFrameMode}
         setPhoneFrameMode={setPhoneFrameMode}
-        onOpenGrievance={() => setShowGrievanceModal(true)}
+        onOpenGrievance={() => {
+          setSafetyJobContext(null);
+          setShowGrievanceModal(true);
+        }}
         onOpenFeedback={() => setShowFeedbackModal(true)}
         onOpenAdModal={() => setShowAdModal(true)}
         onOpenApkModal={() => setShowApkModal(true)}
+        onOpenTerms={() => openTermsModal('all')}
+        onOpenEmergencyHelp={() => setShowEmergencyBroadcast(true)}
+        onOpenInsuranceClaim={() => {
+          setSafetyJobContext(null);
+          setShowInsuranceClaimModal(true);
+        }}
+        onOpenRegistration={() => setShowRegistrationModal(true)}
+        onOpenVerificationCenter={() => setShowVerificationCenter(true)}
+        onOpenFraudReport={() => setFraudReportTarget({ type: 'fraud_complaint' })}
+        onOpenDisputeCenter={() => {
+          setSafetyJobContext(null);
+          setShowDisputeCenter(true);
+        }}
+        onOpenAdminCharter={() => setAdminCharterState({ open: true, tab: 'charter' })}
+        userMobileVerified={isCurrentMobileOtpVerified}
+        userIdentityVerified={isCurrentIdentityVerified}
         notifications={notifications}
         onMarkAllRead={() =>
           setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))
@@ -189,35 +751,84 @@ export default function App() {
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-6">
         {activeTab === 'home' && (
           <HomeScreen
-            jobs={jobs}
+            jobs={activeJobs}
             workers={workers}
             currentRole={currentRole}
+            viewerId={activeViewerId}
             language={language}
+            contactRequests={contactRequests}
+            workerPrivacy={currentWorkerPrivacy}
+            onToggleLocationConsent={handleToggleLocationConsent}
+            onRevokeLocationConsent={handleRevokeLocationConsent}
             onSelectJob={(j) => setSelectedJob(j)}
+            onSelectWorker={(w) => setSelectedWorkerForContact(w)}
             onSelectProfession={navigateSearchWithProf}
             onOpenEmergencyBroadcast={() => setShowEmergencyBroadcast(true)}
             onOpenHeatmap={() => setShowHeatmapModal(true)}
+            onOpenComplaint={() => {
+              setSafetyJobContext(null);
+              setShowGrievanceModal(true);
+            }}
+            onOpenDisputeCenter={() => {
+              setSafetyJobContext(null);
+              setShowDisputeCenter(true);
+            }}
+            onOpenInsuranceClaim={() => {
+              setSafetyJobContext(null);
+              setShowInsuranceClaimModal(true);
+            }}
+            onOpenTerms={(section) => openTermsModal(section || 'all')}
+            onOpenAdminCharter={(tab) =>
+              setAdminCharterState({ open: true, tab: tab || 'charter' })
+            }
+            termsAccepted={termsAccepted}
+            currentTermsVersion={latestTermsVersion.version}
+            currentTermsDate={latestTermsVersion.effectiveDate}
+            onPostAgriJob={() => {
+              setPostAgriMode(true);
+              setActiveTab('post');
+            }}
+            onOpenAgriMap={() => {
+              setMapCategoryFilter('agriculture');
+              setActiveTab('vacancy_map');
+            }}
           />
         )}
 
         {activeTab === 'search' && (
           <SearchScreen
-            jobs={jobs}
+            jobs={activeJobs}
+            workers={workers}
             language={language}
+            currentRole={currentRole}
+            viewerId={activeViewerId}
+            contactRequests={contactRequests}
             onSelectJob={(j) => setSelectedJob(j)}
+            onSelectWorker={(w) => setSelectedWorkerForContact(w)}
             initialProfession={initialSearchProf}
           />
         )}
 
         {activeTab === 'vacancy_map' && (
           <JobVacancyMapScreen
-            jobs={jobs}
+            jobs={activeJobs}
             workers={workers}
             workshops={workshops}
             language={language}
+            currentRole={currentRole}
+            viewerId={activeViewerId}
+            contactRequests={contactRequests}
+            workerPrivacy={currentWorkerPrivacy}
+            onToggleLocationConsent={handleToggleLocationConsent}
+            onRevokeLocationConsent={handleRevokeLocationConsent}
+            initialCategoryFilter={mapCategoryFilter}
             onSelectJob={(j) => setSelectedJob(j)}
+            onSelectWorker={(w) => setSelectedWorkerForContact(w)}
             onAddWorkshop={(w) => setWorkshops([w, ...workshops])}
-            onOpenPostJob={() => setActiveTab('post')}
+            onOpenPostJob={() => {
+              setPostAgriMode(currentRole === 'farmer');
+              setActiveTab('post');
+            }}
           />
         )}
 
@@ -225,6 +836,7 @@ export default function App() {
           <PostJobScreen
             currentRole={currentRole}
             language={language}
+            initialAgriMode={postAgriMode}
             onJobPosted={handleJobPosted}
           />
         )}
@@ -236,9 +848,21 @@ export default function App() {
             applications={applications}
             currentRole={currentRole}
             language={language}
+            workAgreements={workAgreements}
+            gpsCheckIns={gpsCheckIns}
+            contactRequests={contactRequests}
+            currentUserId={currentUser.id}
+            currentUserAvailable={currentUser.available}
+            workerPrivacy={currentWorkerPrivacy}
+            completedJobIds={completedJobIds}
+            onCompleteWork={handleCompleteWork}
+            onRespondContactRequest={handleRespondContactRequest}
+            onToggleAvailability={handleToggleWorkerAvailability}
             onSelectJob={(j) => setSelectedJob(j)}
             onOpenVideoInterview={(title) => setVideoInterviewTitle(title)}
             onCloseJob={handleCloseJob}
+            onOpenWorkAgreement={(j) => setAgreementJob(j)}
+            onGpsCheckIn={handleGpsCheckIn}
           />
         )}
 
@@ -246,28 +870,135 @@ export default function App() {
           <ProfileScreen
             currentUser={currentUser}
             currentRole={currentRole}
+            farmerSubRole={farmerSubRole}
+            onChangeFarmerSubRole={handleSetFarmerSubRole}
             language={language}
+            workerPrivacy={currentWorkerPrivacy}
+            contactRequests={contactRequests}
+            adminAccessRequests={adminAccessRequests}
+            onToggleLocationConsent={handleToggleLocationConsent}
+            onRevokeLocationConsent={handleRevokeLocationConsent}
+            onToggleAvailability={handleToggleWorkerAvailability}
+            onToggleAutoDisableOnComplete={(val) =>
+              updateWorkerPrivacy(currentUser.id, { autoDisableAvailabilityOnComplete: val })
+            }
+            onToggleAdminEmergencyAccess={(val) =>
+              updateWorkerPrivacy(currentUser.id, { allowAdminEmergencyAccess: val })
+            }
+            onRespondContactRequest={handleRespondContactRequest}
+            onRespondAdminAccessRequest={handleRespondAdminAccessRequest}
             onOpenFirebaseGuide={() => setShowFirebaseGuide(true)}
-            onOpenTerms={() => setShowTermsModal(true)}
+            onOpenTerms={(section) => openTermsModal(section || 'all')}
+            onOpenInsuranceClaim={() => {
+              setSafetyJobContext(null);
+              setShowInsuranceClaimModal(true);
+            }}
+            onOpenComplaint={() => {
+              setSafetyJobContext(null);
+              setShowGrievanceModal(true);
+            }}
+            onOpenRegistration={() => setShowRegistrationModal(true)}
+            onOpenVerificationCenter={() => setShowVerificationCenter(true)}
+            onOpenFraudReport={() => setFraudReportTarget({ type: 'fraud_complaint' })}
+            onOpenDisputeCenter={() => {
+              setSafetyJobContext(null);
+              setShowDisputeCenter(true);
+            }}
+            onOpenAdminCharter={(tab) =>
+              setAdminCharterState({ open: true, tab: tab || 'charter' })
+            }
+            termsAccepted={termsAccepted}
+            currentTermsVersion={latestTermsVersion.version}
+            latestConsent={latestUserConsent}
+            onWithdrawConsent={() => {
+              localStorage.removeItem('livejob_registered_user');
+              localStorage.removeItem('livejob_terms_accepted');
+              localStorage.removeItem('livejob_complaints');
+              localStorage.removeItem('livejob_claim_requests');
+              localStorage.removeItem('livejob_work_agreements');
+              localStorage.removeItem('livejob_gps_checkins');
+              saveConsentRecords([]);
+              setRegisteredProfile(null);
+              setTermsAccepted(false);
+              setConsentRecords([]);
+              setWorkAgreements([]);
+              setGpsCheckIns([]);
+              showToast(
+                language === 'hi'
+                  ? 'DPDP सहमति वापस ली गई और लोकल निजी डेटा हटा दिया गया।'
+                  : 'DPDP consent withdrawn and local personal data erased.'
+              );
+            }}
           />
         )}
 
-        {activeTab === 'wallet' && <PaymentHistoryScreen language={language} />}
+        {activeTab === 'wallet' && (
+          <PaymentHistoryScreen
+            language={language}
+            workAgreements={workAgreements}
+            gpsCheckIns={gpsCheckIns}
+          />
+        )}
 
         {activeTab === 'admin' && (
           <AdminScreen
             jobs={jobs}
             workers={workers}
             language={language}
+            currentRole={currentRole}
             enableOpeningAd={enableOpeningAd}
             setEnableOpeningAd={setEnableOpeningAd}
+            blockedAccounts={blockedAccounts}
+            termsVersions={termsVersions}
+            consentRecords={consentRecords}
+            adminAccessRequests={adminAccessRequests}
+            adminAuditLogs={adminAuditLogs}
+            onRequestWorkerLocationPermission={handleRequestAdminLocationPermission}
+            onLogAdminLocationCheck={handleLogAdminLocationCheck}
+            onOpenTermsPreview={() => openTermsModal('all')}
+            onPublishTermsVersion={(newVersion) => {
+              setTermsVersions((prev) => {
+                const next = [newVersion, ...prev];
+                saveTermsVersions(next);
+                return next;
+              });
+              pushNotification(
+                'system',
+                `Terms & Conditions updated to v${newVersion.version}`,
+                undefined,
+                language
+              );
+              showToast(
+                language === 'hi'
+                  ? `नियम व शर्तें नया संस्करण v${newVersion.version} लागू हुआ!`
+                  : `Published Terms & Conditions v${newVersion.version}!`
+              );
+            }}
+            onToggleBlockAccount={(acc) => {
+              setBlockedAccounts((prev) => {
+                const next = prev.includes(acc)
+                  ? prev.filter((x) => x !== acc)
+                  : [...prev, acc];
+                localStorage.setItem('livejob_blocked_accounts', JSON.stringify(next));
+                return next;
+              });
+              showToast(
+                language === 'hi'
+                  ? `${acc} की अकाउंट स्थिति अपडेट की गई`
+                  : `Account status updated for ${acc}`
+              );
+            }}
+            onRemoveJob={(jobId) => {
+              setJobs((prev) => prev.filter((j) => j.id !== jobId));
+              showToast(language === 'hi' ? 'जॉब पोस्ट हटा दी गई' : 'Job post removed');
+            }}
           />
         )}
       </main>
 
       <BottomNav
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={handleBottomNavChange}
         language={language}
         currentRole={currentRole}
       />
@@ -284,10 +1015,48 @@ export default function App() {
           job={selectedJob}
           language={language}
           alreadyApplied={appliedJobIds.includes(selectedJob.id)}
+          signedAgreementId={workAgreements.find((a) => a.jobId === selectedJob.id)?.id || null}
           onClose={() => setSelectedJob(null)}
           onApply={handleApplyJob}
           onOpenChat={(jobTitle, employerName) => setChatInfo({ jobTitle, employerName })}
           onOpenVideoInterview={(title) => setVideoInterviewTitle(title)}
+          onOpenEmergencyHelp={() => setShowEmergencyBroadcast(true)}
+          onOpenComplaint={(jobCtx) => {
+            setSafetyJobContext(jobCtx);
+            setShowGrievanceModal(true);
+          }}
+          onOpenInsuranceClaim={(jobCtx) => {
+            setSafetyJobContext(jobCtx);
+            setShowInsuranceClaimModal(true);
+          }}
+          onOpenWorkAgreement={(jobCtx) => setAgreementJob(jobCtx)}
+          onOpenFraudReport={(jobCtx) =>
+            setFraudReportTarget({ type: 'fake_job', job: jobCtx })
+          }
+        />
+      )}
+
+      {agreementJob && (
+        <WorkAgreementModal
+          job={agreementJob}
+          workerName={currentUser.name}
+          workerVerified={currentUser.verified}
+          language={language}
+          existingAgreement={workAgreements.find((a) => a.jobId === agreementJob.id) || null}
+          onSignAgreement={(agreement) => {
+            setWorkAgreements((prev) => {
+              const next = [agreement, ...prev.filter((a) => a.jobId !== agreement.jobId)];
+              localStorage.setItem('livejob_work_agreements', JSON.stringify(next));
+              return next;
+            });
+            setAgreementJob(null);
+            showToast(
+              language === 'hi'
+                ? `डिजिटल Work Agreement (${agreement.id}) सहेजा गया!`
+                : `Digital Work Agreement (${agreement.id}) saved!`
+            );
+          }}
+          onClose={() => setAgreementJob(null)}
         />
       )}
 
@@ -324,17 +1093,63 @@ export default function App() {
         <EmergencyBroadcastModal
           language={language}
           onClose={() => setShowEmergencyBroadcast(false)}
+          onOpenComplaint={() => {
+            setSafetyJobContext(null);
+            setShowGrievanceModal(true);
+          }}
+          onOpenInsuranceClaim={() => {
+            setSafetyJobContext(null);
+            setShowInsuranceClaimModal(true);
+          }}
         />
       )}
 
       {showTermsModal && (
-        <TermsScreen language={language} onClose={() => setShowTermsModal(false)} />
+        <TermsScreen
+          language={language}
+          accepted={termsAccepted}
+          termsVersions={termsVersions}
+          latestConsent={latestUserConsent}
+          initialSection={termsFocusSection}
+          onAccept={(acceptedVer) => {
+            logUserConsent(
+              currentUser.name,
+              currentUser.phone,
+              currentRole,
+              acceptedVer,
+              'terms_modal',
+              currentRole === 'farmer' ? farmerSubRole : undefined
+            );
+            setShowTermsModal(false);
+            showToast(`${getTranslations(language).termsAccepted} (v${acceptedVer})`);
+          }}
+          onClose={() => setShowTermsModal(false)}
+        />
       )}
 
       {showGrievanceModal && (
         <GrievanceModal
           language={language}
-          onClose={() => setShowGrievanceModal(false)}
+          initialJob={safetyJobContext}
+          onClose={() => {
+            setShowGrievanceModal(false);
+            setSafetyJobContext(null);
+          }}
+          onOpenInsuranceClaim={() => setShowInsuranceClaimModal(true)}
+          onOpenFullDisputeCenter={() => setShowDisputeCenter(true)}
+        />
+      )}
+
+      {showInsuranceClaimModal && (
+        <InsuranceClaimModal
+          language={language}
+          initialJob={safetyJobContext}
+          onClose={() => {
+            setShowInsuranceClaimModal(false);
+            setSafetyJobContext(null);
+          }}
+          onOpenEmergencyHelp={() => setShowEmergencyBroadcast(true)}
+          onOpenComplaint={() => setShowGrievanceModal(true)}
         />
       )}
 
@@ -362,6 +1177,133 @@ export default function App() {
         <ApkDownloadModal
           language={language}
           onClose={() => setShowApkModal(false)}
+        />
+      )}
+
+      {selectedWorkerForContact && (
+        <WorkerContactModal
+          worker={selectedWorkerForContact}
+          viewerId={activeViewerId}
+          viewerName={activeViewerName}
+          viewerRole={currentRole}
+          language={language}
+          contactRequests={contactRequests}
+          onSendContactRequest={handleSendContactRequest}
+          onReportFakeProfile={(w) => {
+            setSelectedWorkerForContact(null);
+            setFraudReportTarget({ type: 'fake_profile', worker: w });
+          }}
+          onClose={() => setSelectedWorkerForContact(null)}
+        />
+      )}
+
+      {showVerificationCenter && (
+        <VerificationCenterModal
+          language={language}
+          currentRole={currentRole}
+          defaultName={currentUser.name}
+          defaultPhone={currentUser.phone}
+          defaultSkills={currentUser.skills?.join(', ') || ''}
+          defaultExperienceYears={currentUser.experienceYears || 2}
+          defaultAvailable={currentUser.available}
+          onVerificationUpdated={(prof) => {
+            setLiveVerificationProfile(prof);
+          }}
+          onClose={() => setShowVerificationCenter(false)}
+        />
+      )}
+
+      {fraudReportTarget && (
+        <FraudReportModal
+          language={language}
+          currentRole={currentRole}
+          reporterName={currentUser.name}
+          initialType={fraudReportTarget.type}
+          initialJob={fraudReportTarget.job || null}
+          initialWorker={fraudReportTarget.worker || null}
+          onReportSubmitted={(repId) => {
+            showToast(
+              language === 'hi'
+                ? `धोखाधड़ी रिपोर्ट (${repId}) दर्ज की गई — Admin जांच जारी है।`
+                : `Fraud report (${repId}) saved — under Admin review.`
+            );
+          }}
+          onClose={() => setFraudReportTarget(null)}
+        />
+      )}
+
+      {showDisputeCenter && (
+        <DisputeCenterModal
+          language={language}
+          currentRole={currentRole}
+          farmerSubRole={farmerSubRole}
+          defaultName={currentUser.name}
+          defaultPhone={currentUser.phone}
+          initialJob={safetyJobContext}
+          onDisputeSubmitted={(caseNum) => {
+            showToast(
+              language === 'hi'
+                ? `⚖️ विवाद केस ${caseNum} दर्ज हुआ — दोनों पक्षों को बराबर सुनवाई व Admin जाँच मिलेगी।`
+                : `⚖️ Dispute ${caseNum} filed — fair review & Right of Reply active.`
+            );
+          }}
+          onOpenIntegrityPortal={(disputeCaseNum) => {
+            setShowDisputeCenter(false);
+            setAdminCharterState({
+              open: true,
+              tab: 'report',
+              disputeId: disputeCaseNum,
+            });
+          }}
+          onClose={() => {
+            setShowDisputeCenter(false);
+            setSafetyJobContext(null);
+          }}
+        />
+      )}
+
+      {adminCharterState.open && (
+        <AdminCharterModal
+          language={language}
+          initialTab={adminCharterState.tab}
+          initialDisputeId={adminCharterState.disputeId || ''}
+          onClose={() => setAdminCharterState({ open: false, tab: 'charter' })}
+        />
+      )}
+
+      {showRegistrationModal && (
+        <LoginScreen
+          language={language}
+          termsAccepted={termsAccepted}
+          currentTermsVersion={latestTermsVersion.version}
+          acceptedTermsVersion={latestUserConsent?.acceptedVersion}
+          initialFarmerSubRole={farmerSubRole}
+          onOpenTerms={(section) => openTermsModal(section || 'all')}
+          onClose={() => setShowRegistrationModal(false)}
+          onLoginSuccess={(name, phoneOrEmail, role, consentedVersion, chosenSubRole) => {
+            const profile = { name, phoneOrEmail };
+            setRegisteredProfile(profile);
+            localStorage.setItem('livejob_registered_user', JSON.stringify(profile));
+            if (role === 'farmer' && chosenSubRole) {
+              setFarmerSubRoleState(chosenSubRole);
+              localStorage.setItem('livejob_farmer_subrole', chosenSubRole);
+            }
+            logUserConsent(
+              name,
+              phoneOrEmail,
+              role,
+              consentedVersion,
+              'registration',
+              chosenSubRole
+            );
+            setRole(role);
+            setShowRegistrationModal(false);
+            showToast(
+              language === 'hi'
+                ? `स्वागत है ${name}! रजिस्ट्रेशन व नियम-शर्तें (v${consentedVersion}) स्वीकृत हैं।`
+                : `Welcome ${name}! Registration & Terms (v${consentedVersion}) accepted.`
+            );
+          }}
         />
       )}
     </div>

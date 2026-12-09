@@ -18,7 +18,11 @@ export const BottomNav: React.FC<BottomNavProps> = ({
 }) => {
   const t = getTranslations(language);
 
-  const canPost = currentRole === 'company' || currentRole === 'contractor' || currentRole === 'homeowner';
+  const canPost =
+    currentRole === 'company' ||
+    currentRole === 'contractor' ||
+    currentRole === 'homeowner' ||
+    currentRole === 'farmer';
   const isAdmin = currentRole === 'admin';
 
   const navItems = [

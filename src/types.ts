@@ -1,4 +1,4 @@
-export type UserRole = 'worker' | 'homeowner' | 'contractor' | 'company' | 'admin';
+export type UserRole = 'worker' | 'homeowner' | 'contractor' | 'company' | 'farmer' | 'admin';
 
 export type Language =
   | 'en'
@@ -40,6 +40,8 @@ export interface User {
   available: boolean;
   verified: boolean;
   mobileVerified: boolean;
+  identityVerified?: boolean;
+  verificationStatus?: VerificationStatus;
   rating: number;
   location: {
     lat: number;
@@ -55,6 +57,67 @@ export interface User {
   education?: string;
   skillType?: 'skilled' | 'unskilled' | 'semi-skilled';
   preferredLanguage?: Language;
+  farmDetails?: {
+    farmSize?: string;
+    mainCrops?: string;
+    machinery?: string;
+    irrigationType?: string;
+    agriSkills?: string[];
+  };
+  privacy?: WorkerPrivacySettings;
+}
+
+export interface WorkerPrivacySettings {
+  locationSharingConsent: boolean;
+  consentUpdatedAt: string;
+  revokedAt?: string;
+  showApproximateOnly: boolean;
+  hideExactHomeAddress: boolean;
+  hidePhoneWithoutConsent: boolean;
+  autoDisableAvailabilityOnComplete: boolean;
+  allowAdminEmergencyAccess: boolean;
+}
+
+export interface ContactRequest {
+  id: string;
+  workerId: string;
+  workerName: string;
+  workerProfession: string;
+  employerId: string;
+  employerName: string;
+  employerRole: UserRole;
+  employerVerified: boolean;
+  jobTitle: string;
+  proposedDailyWage: number;
+  workAreaApprox: string;
+  message: string;
+  status: 'pending' | 'accepted' | 'rejected' | 'revoked';
+  createdAt: string;
+  respondedAt?: string;
+}
+
+export interface AdminLocationAccessRequest {
+  id: string;
+  workerId: string;
+  workerName: string;
+  adminName: string;
+  validPurpose: 'emergency_sos' | 'legal_compliance' | 'safety_investigation';
+  reasonNote: string;
+  status: 'pending' | 'approved' | 'denied';
+  requestedAt: string;
+  respondedAt?: string;
+}
+
+export interface AdminPrivacyAuditEntry {
+  id: string;
+  adminName: string;
+  workerId: string;
+  workerName: string;
+  validPurpose: string;
+  reasonNote: string;
+  workerConsentPresent: boolean;
+  outcome: 'granted_with_consent' | 'denied_no_consent' | 'requested_permission';
+  timestamp: string;
 }
 
 export interface JobPerks {
@@ -90,6 +153,20 @@ export interface Job {
   employerRole: 'homeowner' | 'contractor' | 'company' | 'farmer' | 'government_contractor';
   employerVerified: boolean;
   employerRating: number;
+  employerPhone?: string;
+  employerIdProof?: string;
+  employerAddress?: string;
+  workplaceRiskLevel?: 'low' | 'medium' | 'high';
+  workplaceRiskNotes?: string;
+  safetyGearProvided?: boolean;
+  accidentInsuranceAvailable?: boolean;
+  insurancePolicyDetails?: string;
+  paymentSchedule?: string;
+  requiredSkills?: string;
+  facilityConditions?: string;
+  category?: 'general' | 'agriculture';
+  workDate?: string;
+  cropOrFarmInfo?: string;
   salaryDaily: number;
   salaryMonthly: number;
   workingHours: string;
@@ -115,6 +192,32 @@ export interface Job {
   createdAt: string;
   sourceLanguage?: Language;
   translations?: Partial<Record<Language, JobLocalizedContent>>;
+}
+
+export interface WorkAgreement {
+  id: string;
+  jobId: string;
+  jobTitle: string;
+  employerName: string;
+  workerName: string;
+  salaryDaily: number;
+  workingHours: string;
+  paymentSchedule: string;
+  siteAddress: string;
+  facilityConditions: string;
+  safetyGearProvided: boolean;
+  insuranceStatus: string;
+  signedAt: string;
+}
+
+export interface GpsCheckIn {
+  id: string;
+  jobId: string;
+  jobTitle: string;
+  siteAddress: string;
+  lat: number;
+  lng: number;
+  checkedInAt: string;
 }
 
 export interface AnimalEmergency {
@@ -144,7 +247,7 @@ export interface Application {
 
 export interface AppNotification {
   id: string;
-  type: 'job_posted' | 'applied' | 'language' | 'system';
+  type: 'job_posted' | 'applied' | 'language' | 'system' | 'privacy' | 'contact_request';
   titleKey: string;
   detailText: string;
   jobTitle?: string;
@@ -177,3 +280,390 @@ export interface Workshop {
   services: string[];
   verified: boolean;
 }
+
+export type TermsRuleCategory =
+  | 'worker'
+  | 'employer'
+  | 'platform'
+  | 'farmer_worker'
+  | 'farmer_employer'
+  | 'common_agri'
+  | 'legal';
+
+export type FarmerSubRole = 'farmer_worker' | 'farmer_employer' | 'both';
+
+export interface TermsRuleItem {
+  id: string;
+  number: number;
+  category: TermsRuleCategory;
+  title: { en: string; hi: string } & Partial<Record<Language, string>>;
+  description: { en: string; hi: string } & Partial<Record<Language, string>>;
+  active?: boolean;
+}
+
+export interface TermsVersion {
+  version: string;
+  effectiveDate: string;
+  updatedAt: string;
+  updatedBy: string;
+  changeSummary: string;
+  changeSummaryHi: string;
+  rules: TermsRuleItem[];
+}
+
+export interface ConsentRecord {
+  id: string;
+  userName: string;
+  phoneOrEmail: string;
+  role: UserRole;
+  farmerSubRole?: FarmerSubRole;
+  acceptedVersion: string;
+  acceptedAt: string;
+  language: Language;
+  source: 'registration' | 'terms_modal';
+}
+
+export type VerificationAccountRole = 'worker' | 'farmer' | 'contractor' | 'company' | 'homeowner';
+
+export type VerificationStatus =
+  | 'unverified'
+  | 'pending_review'
+  | 'approved'
+  | 'rejected'
+  | 'suspended'
+  | 'blocked';
+
+export interface VerificationPublicProfile {
+  userId: string;
+  displayName: string;
+  accountRole: VerificationAccountRole;
+  mobileVerified: boolean;
+  identityVerified: boolean;
+  verificationStatus: VerificationStatus;
+  businessName?: string;
+  businessType?: string;
+  skillsSummary?: string;
+  experienceYears?: number;
+  available: boolean;
+  consentAccepted: boolean;
+  adminRemarks?: string;
+  lastAuditActionId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PrivateKycVault {
+  userId: string;
+  phoneMasked: string;
+  phoneVerifiedByOtp: boolean;
+  aadhaarLast4?: string;
+  aadhaarMasked?: string;
+  panMasked?: string;
+  businessRegRef?: string;
+  consentAccepted: boolean;
+  consentLanguage?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface VerificationRequestRecord {
+  id: string;
+  userId: string;
+  applicantName: string;
+  applicantRole: VerificationAccountRole;
+  mobileVerified: boolean;
+  hasOptionalAadhaar: boolean;
+  aadhaarMasked?: string;
+  hasOptionalPan: boolean;
+  panMasked?: string;
+  businessName?: string;
+  businessInfo?: string;
+  skills?: string;
+  experienceYears?: number;
+  consentAccepted: boolean;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  reviewedBy?: string;
+  lastAuditActionId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type FraudReportType = 'fake_job' | 'fake_profile' | 'fraud_complaint';
+export type FraudReportStatus = 'submitted' | 'under_review' | 'action_taken' | 'dismissed';
+export type FraudActionType =
+  | 'none'
+  | 'warning_issued'
+  | 'job_removed'
+  | 'account_suspended'
+  | 'account_blocked';
+
+export interface FraudReportRecord {
+  id: string;
+  reporterId: string;
+  reporterName: string;
+  reporterRole?: string;
+  reportType: FraudReportType;
+  targetId: string;
+  targetName: string;
+  reasonCategory: string;
+  description: string;
+  status: FraudReportStatus;
+  actionTaken: FraudActionType;
+  adminResolutionNote?: string;
+  lastAuditActionId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type AdminAuditActionType =
+  | 'approve_verification'
+  | 'reject_verification'
+  | 'suspend_account'
+  | 'block_account'
+  | 'unblock_account'
+  | 'resolve_report'
+  | 'remove_job'
+  | 'dispute_start_review'
+  | 'dispute_link_respondent'
+  | 'dispute_resolve'
+  | 'dispute_reject'
+  | 'dispute_reopen_appeal'
+  | 'dispute_uphold_appeal'
+  | 'dispute_escalate_authority'
+  | 'dispute_coi_declared'
+  | 'dispute_recused'
+  | 'dispute_reassigned_neutral'
+  | 'integrity_review_started'
+  | 'integrity_action_taken'
+  | 'appoint_neutral_admin'
+  | 'update_admin_charter';
+
+export interface AdminAuditActionRecord {
+  id: string;
+  adminUid: string;
+  adminEmail: string;
+  actionType: AdminAuditActionType;
+  targetId: string;
+  targetName: string;
+  reason: string;
+  createdAt?: unknown;
+}
+
+export type DisputeCategory =
+  | 'unpaid_wages'
+  | 'payment_delay'
+  | 'wrong_work'
+  | 'misconduct'
+  | 'accident'
+  | 'fraud'
+  | 'other';
+
+export type DisputeStatus = 'pending' | 'under_review' | 'resolved' | 'rejected';
+
+export type DisputeSeverity = 'standard' | 'serious_criminal';
+
+export type DisputeOutcome =
+  | 'none'
+  | 'complainant_upheld'
+  | 'partial_settlement'
+  | 'respondent_cleared'
+  | 'rejected_insufficient_proof'
+  | 'escalated_to_authority';
+
+export type DisputeAppealStatus = 'none' | 'requested' | 'reopened' | 'final_upheld';
+
+export type DisputePartyRole =
+  | 'worker'
+  | 'farmer_worker'
+  | 'farmer_employer'
+  | 'farmer'
+  | 'contractor'
+  | 'company'
+  | 'homeowner';
+
+export type DisputeEvidenceMediaType = 'photo' | 'video' | 'document';
+
+export interface DisputeCaseRecord {
+  id: string;
+  caseNumber: string;
+  complainantUid: string;
+  complainantAlias: string;
+  complainantRole: DisputePartyRole;
+  respondentUid: string;
+  respondentName: string;
+  respondentRole: DisputePartyRole;
+  jobReference?: string;
+  category: DisputeCategory;
+  severity: DisputeSeverity;
+  status: DisputeStatus;
+  subject: string;
+  complainantStatement: string;
+  respondentStatement?: string;
+  respondentRepliedAt?: string;
+  bothSidesReviewed: boolean;
+  investigationStartedBy?: string;
+  decisionOutcome: DisputeOutcome;
+  decisionReason?: string;
+  decidedByUid?: string;
+  decidedByEmail?: string;
+  decidedAt?: string;
+  criminalEscalationFlagged: boolean;
+  escalationAuthority?: string;
+  escalationReferenceNo?: string;
+  escalationNotes?: string;
+  appealStatus: DisputeAppealStatus;
+  appealByUid?: string;
+  appealReason?: string;
+  appealSubmittedAt?: string;
+  appealAdminNote?: string;
+  appealDecidedByUid?: string;
+  appealDecidedByEmail?: string;
+  coiStatus?: DisputeCoiStatus;
+  coiDeclaredByUid?: string;
+  coiDeclarationNote?: string;
+  recusedAdminUid?: string;
+  recusedReason?: string;
+  assignedAdminUid?: string;
+  assignedAdminLabel?: string;
+  biasObjectionByUid?: string;
+  biasObjectionReason?: string;
+  lastAuditActionId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DisputePrivateContactRecord {
+  disputeId: string;
+  complainantUid: string;
+  complainantRealName: string;
+  complainantPhoneMasked: string;
+  complainantEmailMasked?: string;
+  incidentLocationDetail?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface DisputeStatementRecord {
+  id: string;
+  disputeId: string;
+  authorUid: string;
+  partySide: 'complainant' | 'respondent' | 'admin';
+  authorDisplay: string;
+  statementType:
+    | 'initial'
+    | 'reply'
+    | 'counter_evidence'
+    | 'investigation_notice'
+    | 'decision_note'
+    | 'appeal';
+  message: string;
+  createdAt?: unknown;
+}
+
+export interface DisputeEvidenceRecord {
+  id: string;
+  disputeId: string;
+  uploaderUid: string;
+  partySide: 'complainant' | 'respondent' | 'admin';
+  mediaType: DisputeEvidenceMediaType;
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  sha256Hash: string;
+  storageUrl?: string;
+  caption: string;
+  createdAt?: unknown;
+}
+
+export interface DisputeAuditEntryRecord {
+  id: string;
+  disputeId: string;
+  actorUid: string;
+  actorSide: 'complainant' | 'respondent' | 'admin';
+  actorLabel: string;
+  action: string;
+  details: string;
+  createdAt?: unknown;
+}
+
+export type DisputeCoiStatus =
+  | 'pending_declaration'
+  | 'clear'
+  | 'recused'
+  | 'reassigned_neutral';
+
+export interface AdminRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  roleTitle: 'Lead Admin' | 'Neutral Ombudsman Admin' | 'Fairness Review Officer';
+  active: boolean;
+  powersSummary: string;
+  responsibilitiesSummary: string;
+  appointedByEmail?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type IntegrityReportCategory =
+  | 'bribery_demand'
+  | 'forced_withdrawal'
+  | 'favoritism_bias'
+  | 'personal_vendetta'
+  | 'evidence_tampering'
+  | 'privacy_breach';
+
+export type IntegrityReportStatus =
+  | 'submitted'
+  | 'under_independent_review'
+  | 'escalated_vigilance'
+  | 'action_taken'
+  | 'closed_unfounded';
+
+export interface AdminDirectoryPublicRecord {
+  uid: string;
+  displayName: string;
+  roleTitle: 'Lead Admin' | 'Neutral Ombudsman Admin' | 'Fairness Review Officer';
+  active: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface IntegrityReportRecord {
+  id: string;
+  reporterUid: string;
+  reporterAlias: string;
+  reportCategory: IntegrityReportCategory;
+  relatedDisputeId?: string;
+  accusedRole: 'admin' | 'employer' | 'contractor' | 'farmer_employer' | 'company' | 'other';
+  accusedAdminUid?: string;
+  accusedName: string;
+  description: string;
+  evidenceSummary?: string;
+  status: IntegrityReportStatus;
+  neutralReviewerUid?: string;
+  neutralReviewerEmail?: string;
+  resolutionReason?: string;
+  externalAuthorityRef?: string;
+  lastAuditActionId?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AdminCharterRecord {
+  id: string;
+  version: string;
+  updatedByUid: string;
+  updatedByEmail: string;
+  powersList: string[];
+  prohibitionsList: string[];
+  responsibilitiesList: string[];
+  escalationPolicy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+
+
+

@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
-import { UserRole, Language, AppNotification } from '../types';
+import { UserRole, Language, AppNotification, FarmerSubRole } from '../types';
 import { LANGUAGE_REGISTRY } from '../data/languages';
 import { getTranslations } from '../data/translations';
+import { getAgriUiStrings } from '../data/agricultureData';
+import { getFarmerTermsStrings } from '../data/farmerTermsData';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   Globe,
@@ -13,11 +15,17 @@ import {
   Download,
   Bell,
   X,
+  Scale,
+  BellRing,
+  HeartPulse,
+  UserPlus,
 } from 'lucide-react';
 
 interface HeaderProps {
   currentRole: UserRole;
   setRole: (role: UserRole) => void;
+  farmerSubRole?: FarmerSubRole;
+  setFarmerSubRole?: (sub: FarmerSubRole) => void;
   language: Language;
   setLanguage: (lang: Language) => void;
   onOpenFirebaseGuide: () => void;
@@ -27,6 +35,16 @@ interface HeaderProps {
   onOpenFeedback: () => void;
   onOpenAdModal: () => void;
   onOpenApkModal: () => void;
+  onOpenTerms?: () => void;
+  onOpenEmergencyHelp?: () => void;
+  onOpenInsuranceClaim?: () => void;
+  onOpenRegistration?: () => void;
+  onOpenVerificationCenter?: () => void;
+  onOpenFraudReport?: () => void;
+  onOpenDisputeCenter?: () => void;
+  onOpenAdminCharter?: () => void;
+  userMobileVerified?: boolean;
+  userIdentityVerified?: boolean;
   notifications?: AppNotification[];
   onMarkAllRead?: () => void;
 }
@@ -34,6 +52,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   currentRole,
   setRole,
+  farmerSubRole = 'both',
+  setFarmerSubRole,
   language,
   setLanguage,
   onOpenFirebaseGuide,
@@ -43,6 +63,16 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenFeedback,
   onOpenAdModal,
   onOpenApkModal,
+  onOpenTerms,
+  onOpenEmergencyHelp,
+  onOpenInsuranceClaim,
+  onOpenRegistration,
+  onOpenVerificationCenter,
+  onOpenFraudReport,
+  onOpenDisputeCenter,
+  onOpenAdminCharter,
+  userMobileVerified = false,
+  userIdentityVerified = false,
   notifications = [],
   onMarkAllRead,
 }) => {
@@ -71,6 +101,65 @@ export const Header: React.FC<HeaderProps> = ({
             <Download className="w-3 h-3" />
             <span>📥 {t.apkDownloadBtn}</span>
           </button>
+          {onOpenVerificationCenter && (
+            <button
+              onClick={onOpenVerificationCenter}
+              className="flex items-center space-x-1 hover:text-white bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-0.5 rounded font-bold"
+              title="Worker & Employer Verification Center"
+            >
+              <ShieldCheck className="w-3 h-3" />
+              <span>🛡️ {language === 'hi' ? 'सत्यापन / OTP' : 'Verify ID / OTP'}</span>
+            </button>
+          )}
+          {onOpenFraudReport && (
+            <button
+              onClick={onOpenFraudReport}
+              className="flex items-center space-x-1 hover:text-white bg-rose-700 hover:bg-rose-800 text-white px-2 py-0.5 rounded font-bold"
+              title="Report Fake Job / Profile / Fraud"
+            >
+              <span>🚫 {language === 'hi' ? 'फ्रॉड रिपोर्ट' : 'Report Fraud'}</span>
+            </button>
+          )}
+          {onOpenDisputeCenter && (
+            <button
+              onClick={onOpenDisputeCenter}
+              className="flex items-center space-x-1 hover:text-white bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-0.5 rounded font-bold"
+              title="Fair Dispute & Evidence Portal"
+            >
+              <Scale className="w-3 h-3" />
+              <span>⚖️ {language === 'hi' ? 'विवाद केंद्र' : 'Dispute Portal'}</span>
+            </button>
+          )}
+          {onOpenAdminCharter && (
+            <button
+              onClick={onOpenAdminCharter}
+              className="flex items-center space-x-1 hover:text-white bg-purple-700 hover:bg-purple-800 text-white px-2.5 py-0.5 rounded font-bold"
+              title="Admin Accountability Charter & Anti-Bribery/Coercion Reporting"
+            >
+              <ShieldCheck className="w-3 h-3" />
+              <span>🛡️ {language === 'hi' ? 'निष्पक्ष न्याय / एंटी-रिश्वत' : 'Fairness & Anti-Bribery'}</span>
+            </button>
+          )}
+          {onOpenEmergencyHelp && (
+            <button
+              onClick={onOpenEmergencyHelp}
+              className="flex items-center space-x-1 hover:text-white bg-rose-600 hover:bg-rose-700 text-white px-2.5 py-0.5 rounded font-bold"
+              title={t.emergencyHelpShort}
+            >
+              <BellRing className="w-3 h-3" />
+              <span>🚨 {t.emergencyHelpShort}</span>
+            </button>
+          )}
+          {onOpenInsuranceClaim && (
+            <button
+              onClick={onOpenInsuranceClaim}
+              className="flex items-center space-x-1 hover:text-white bg-teal-700 hover:bg-teal-800 text-white px-2 py-0.5 rounded font-medium"
+              title={t.insuranceClaimBtn}
+            >
+              <HeartPulse className="w-3 h-3" />
+              <span>🏥 {t.insuranceClaimBtn}</span>
+            </button>
+          )}
           <button
             onClick={onOpenGrievance}
             className="flex items-center space-x-1 hover:text-white bg-red-700/80 hover:bg-red-700 text-white px-2 py-0.5 rounded font-medium"
@@ -95,6 +184,16 @@ export const Header: React.FC<HeaderProps> = ({
             <Megaphone className="w-3 h-3" />
             <span>📢 {t.runAdShort}</span>
           </button>
+          {onOpenTerms && (
+            <button
+              onClick={onOpenTerms}
+              className="flex items-center space-x-1 hover:text-white bg-emerald-800 hover:bg-emerald-950 text-emerald-100 px-2 py-0.5 rounded font-medium border border-emerald-700"
+              title={t.termsTitle}
+            >
+              <Scale className="w-3 h-3" />
+              <span>📜 {t.termsShort}</span>
+            </button>
+          )}
           <button
             onClick={() => setPhoneFrameMode(!phoneFrameMode)}
             className="flex items-center space-x-1 hover:text-white bg-emerald-800 px-2 py-0.5 rounded"
@@ -123,11 +222,25 @@ export const Header: React.FC<HeaderProps> = ({
             />
           </div>
           <div>
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
               <h1 className="text-lg font-bold tracking-tight">{t.appName}</h1>
-              <span className="bg-emerald-800 text-emerald-100 text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-300" /> {t.verifiedBadge}
-              </span>
+              {userIdentityVerified ? (
+                <span className="bg-blue-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3 text-white" /> {t.verifiedBadge}
+                </span>
+              ) : userMobileVerified ? (
+                <span className="bg-emerald-800 text-emerald-100 text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1">
+                  <ShieldCheck className="w-3 h-3 text-emerald-300" /> OTP Verified
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenVerificationCenter}
+                  className="bg-amber-400 text-slate-950 text-[10px] px-2 py-0.5 rounded-full font-black hover:bg-amber-300 transition"
+                >
+                  {language === 'hi' ? 'सत्यापन बाकी (Verify)' : 'Unverified • Verify'}
+                </button>
+              )}
             </div>
             <p className="text-xs text-emerald-100">{t.subtitle}</p>
           </div>
@@ -220,12 +333,37 @@ export const Header: React.FC<HeaderProps> = ({
               className="bg-emerald-800 hover:bg-emerald-900 text-white text-xs font-semibold px-3 py-1.5 rounded-lg border border-emerald-600 focus:outline-none cursor-pointer"
             >
               <option value="worker">👷 Worker (कामगार)</option>
+              <option value="farmer">🌾 {getAgriUiStrings(language).farmerRoleLabel}</option>
               <option value="homeowner">🏡 Homeowner (मकान मालिक)</option>
               <option value="contractor">🔨 Contractor (ठेकेदार)</option>
               <option value="company">🏢 Company (कंपनी)</option>
               <option value="admin">🛡️ Admin (एडमिन)</option>
             </select>
           </div>
+          {currentRole === 'farmer' && setFarmerSubRole && (
+            <div className="relative">
+              <select
+                aria-label={getFarmerTermsStrings(language).dualRolePrompt}
+                value={farmerSubRole}
+                onChange={(e) => setFarmerSubRole(e.target.value as FarmerSubRole)}
+                className="bg-lime-600 hover:bg-lime-700 text-white text-xs font-bold px-2.5 py-1.5 rounded-lg border border-lime-400 focus:outline-none cursor-pointer"
+              >
+                <option value="farmer_worker">🌱 Farmer Worker</option>
+                <option value="farmer_employer">🚜 Farmer Employer</option>
+                <option value="both">🤝 Both Farmer Roles</option>
+              </select>
+            </div>
+          )}
+          {onOpenRegistration && (
+            <button
+              type="button"
+              onClick={onOpenRegistration}
+              className="bg-white text-emerald-900 hover:bg-emerald-50 text-xs font-bold px-2.5 py-1.5 rounded-lg shadow-sm flex items-center gap-1 transition"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{language === 'hi' ? 'रजिस्टर' : 'Register'}</span>
+            </button>
+          )}
         </div>
       </div>
     </header>

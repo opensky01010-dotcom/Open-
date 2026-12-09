@@ -32,8 +32,10 @@ const ROLE_LABELS: Record<string, Partial<Record<Language, string>>> = {
     brx: 'नखोर बिगोमा', mni: 'ꯌꯨꯝ ꯃꯄꯨ', sat: 'ᱚᱲᱟᱜ ᱢᱟᱹᱞᱤᱠ',
   },
   farmer: {
-    en: 'Farm Owner', hi: 'किसान मालिक', bn: 'কৃষি মালিক', ta: 'விவசாய உரிமையாளர்', te: 'రైతు యజమాని', mr: 'शेतमालक', gu: 'ખેડૂત માલિક',
-    kn: 'ರೈತ ಮಾಲೀಕ', ml: 'കർഷക ഉടമ', pa: 'ਕਿਸਾਨ ਮਾਲਕ', or: 'ଚାଷୀ ମାଲିକ', as: 'খেতিয়ক গৰাকী', ur: 'کسان مالک', ne: 'किसान मालिक',
+    en: 'Farmer / Farm Owner', hi: 'किसान मालिक', as: 'কৃষক মালিক', bn: 'কৃষক মালিক', brx: 'आबाद बिगोमा', doi: 'किसान मालिक',
+    gu: 'ખેડૂત માલિક', kn: 'ರೈತ ಮಾಲೀಕ', ks: 'زمیٖندار', kok: 'शेतमालक', mai: 'किसान मालिक', ml: 'കർഷക ഉടമ',
+    mni: 'ꯂꯧꯕꯨꯛ ꯃꯄꯨ', mr: 'शेतमालक', ne: 'किसान मालिक', or: 'ଚାଷୀ ମାଲିକ', pa: 'ਕਿਸਾਨ ਮਾਲਕ', sa: 'कृषकः',
+    sat: 'ᱪᱟᱹᱥᱤ ᱢᱟᱹᱞᱤᱠ', sd: 'زميندار / هاري', ta: 'விவசாய உரிமையாளர்', te: 'రైతు యజమాని', ur: 'کسان مالک',
   },
   government_contractor: {
     en: 'Govt. Contractor', hi: 'सरकारी ठेकेदार', bn: 'সরকারি ঠিকাদার', ta: 'அரசு ஒப்பந்ததாரர்', te: 'ప్రభుత్వ కాంట్రాక్టర్',
@@ -126,7 +128,7 @@ const WORK_CONTEXT_KEYWORDS: Array<{
   { patterns: /guard|patrol|gate|security|गार्ड|सुरक्षा|चौकीदार/i, en: 'Security duty & gate supervision', hi: 'सुरक्षा ड्यूटी और गेट निगरानी कार्य' },
   { patterns: /cook|mess|kitchen|food|रसोइया|कुक|खाना/i, en: 'Kitchen cooking & catering duty', hi: 'रसोई और खाना बनाने का कार्य' },
   { patterns: /excel|computer|data|billing|कंप्यूटर|डाटा/i, en: 'Computer operation & office billing', hi: 'कंप्यूटर ऑपरेटर और ऑफिस बिलिंग कार्य' },
-  { patterns: /farm|crop|tractor|किसान|खेत|फसल/i, en: 'Farm work, crop harvesting & tractor duty', hi: 'खेती, फसल कटाई और ट्रैक्टर कार्य' },
+  { patterns: /farm|crop|tractor|sow|harvest|plough|irrigat|pesticide|dairy|livestock|vegetable|किसान|खेत|फसल|बुआई|रोपाई|कटाई|जुताई|सिंचाई|कीटनाशक|पशुपालन|डेयरी|सब्जी/i, en: 'Agriculture & farm operations work', hi: 'किसान व कृषि कार्य (बुआई, कटाई, सिंचाई व डेयरी)' },
   { patterns: /engineer|autocad|structural|इंजीनियर|साइट/i, en: 'Civil site engineering & supervision', hi: 'सिविल साइट इंजीनियरिंग और देखरेख' },
   { patterns: /doctor|mbbs|medical|dispensary|डॉक्टर|अस्पताल/i, en: 'Medical care & first-aid dispensary duty', hi: 'मेडिकल देखभाल और डिस्पेंसरी सेवा' },
   { patterns: /teach|math|science|tutor|शिक्षक|पढ़ाने/i, en: 'Teaching & student coaching', hi: 'शिक्षण और कोचिंग कार्य' },

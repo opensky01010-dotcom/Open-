@@ -1,0 +1,53 @@
+name: Firebase Emulator Security Penetration Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  firebase-security-tests:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Setup Java 21 (Required by Firebase Emulator Suite)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install Firebase CLI
+        run: npm install -g firebase-tools
+
+      - name: Install project dependencies
+        run: npm install
+
+      - name: Verify TypeScript & App Build
+        run: npm run lint && npm run build
+
+      - name: Lint Firestore Security Rules
+        run: npx eslint firestore.rules
+
+      - name: Run Static & Guard Security Audit (13 Checks)
+        run: npm run test:security:static
+
+      - name: Run Live Firebase Emulator Security Suite (12 Penetration Tests)
+        run: firebase emulators:exec --project demo-strong-alcove-9drm3 --only auth,firestore,storage "node scripts/run_ci_emulator_report.mjs"
+
+      - name: Upload Security Test JSON Report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: firebase-security-test-report
+          path: emulator-security-report.json
+          if-no-files-found: ignore
+          retention-days: 30

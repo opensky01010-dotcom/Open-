@@ -1,0 +1,736 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import firebase from 'firebase/compat/app';
+import 'firebase/compat/firestore';
+import 'firebase/compat/storage';
+import {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} from '@firebase/rules-unit-testing';
+
+const PROJECT_ID = process.env.GCLOUD_PROJECT || 'demo-strong-alcove-9drm3';
+const PROD_DB_ID = 'ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b';
+const BUCKET_URL = `gs://${PROJECT_ID}.firebasestorage.app`;
+
+const firestoreRules = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
+const rawStorageRules = fs.readFileSync(path.resolve(process.cwd(), 'storage.rules'), 'utf8');
+// Map named database reference to (default) inside local Emulator where rules-unit-testing seeds (default)
+const emulatorStorageRules = rawStorageRules.replaceAll(
+  `/databases/${PROD_DB_ID}/documents/`,
+  '/databases/(default)/documents/'
+);
+
+const serverTimestamp = () => firebase.firestore.FieldValue.serverTimestamp();
+
+describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite', function () {
+  this.timeout(30000);
+  let testEnv;
+
+  before(async () => {
+    assert.ok(
+      rawStorageRules.includes(`/databases/${PROD_DB_ID}/documents/`),
+      'Production storage.rules must target the named production Firestore database ID.'
+    );
+    testEnv = await initializeTestEnvironment({
+      projectId: PROJECT_ID,
+      firestore: {
+        rules: firestoreRules,
+      },
+      storage: {
+        rules: emulatorStorageRules,
+      },
+    });
+  });
+
+  beforeEach(async () => {
+    await testEnv.clearFirestore();
+    await testEnv.clearStorage();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const now = firebase.firestore.Timestamp.now();
+
+      await db.doc('admins/leadAdmin').set({
+        uid: 'leadAdmin',
+        email: 'kushkumar001100@gmail.com',
+        displayName: 'Bootstrap Lead Admin',
+        roleTitle: 'Lead Admin',
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('admins/leadAdmin2').set({
+        uid: 'leadAdmin2',
+        email: 'lead2@livejobapp.in',
+        displayName: 'Secondary Lead Admin',
+        roleTitle: 'Lead Admin',
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('admins/admin1').set({
+        uid: 'admin1',
+        email: 'admin1@livejobapp.in',
+        displayName: 'Normal Admin One',
+        roleTitle: 'Neutral Ombudsman Admin',
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('admins/admin2').set({
+        uid: 'admin2',
+        email: 'admin2@livejobapp.in',
+        displayName: 'Impartial Appeal Admin Two',
+        roleTitle: 'Fairness Review Officer',
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('disputes/d_open').set({
+        caseNumber: 'DSP-2026-10001',
+        complainantUid: 'worker1',
+        complainantAlias: 'Worker #erk1',
+        complainantRole: 'farmer_worker',
+        respondentUid: 'employer1',
+        respondentName: 'Ramesh Farm',
+        respondentRole: 'farmer_employer',
+        category: 'unpaid_wages',
+        severity: 'standard',
+        status: 'under_review',
+        subject: 'Daily wage delayed by 10 days',
+        complainantStatement: 'Completed 5 days of harvesting but full wage is pending.',
+        bothSidesReviewed: false,
+        decisionOutcome: 'none',
+        criminalEscalationFlagged: false,
+        appealStatus: 'none',
+        coiStatus: 'clear',
+        assignedAdminUid: '',
+        recusedAdminUid: '',
+        biasObjectionByUid: '',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('disputes/d_coi_recused').set({
+        caseNumber: 'DSP-2026-10002',
+        complainantUid: 'worker1',
+        complainantAlias: 'Worker #erk1',
+        complainantRole: 'farmer_worker',
+        respondentUid: 'employer1',
+        respondentName: 'Ramesh Farm',
+        respondentRole: 'farmer_employer',
+        category: 'misconduct',
+        severity: 'standard',
+        status: 'under_review',
+        subject: 'COI recused case test',
+        complainantStatement: 'Conflict dispute statement over 10 characters.',
+        bothSidesReviewed: false,
+        decisionOutcome: 'none',
+        criminalEscalationFlagged: false,
+        appealStatus: 'none',
+        coiStatus: 'reassigned_neutral',
+        assignedAdminUid: 'admin2',
+        assignedAdminLabel: 'Impartial Appeal Admin Two',
+        recusedAdminUid: 'admin1',
+        recusedReason: 'Relative of respondent party in this village',
+        biasObjectionByUid: '',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('disputes/d_appeal').set({
+        caseNumber: 'DSP-2026-10003',
+        complainantUid: 'worker1',
+        complainantAlias: 'Worker #erk1',
+        complainantRole: 'farmer_worker',
+        respondentUid: 'employer1',
+        respondentName: 'Ramesh Farm',
+        respondentRole: 'farmer_employer',
+        category: 'payment_delay',
+        severity: 'standard',
+        status: 'rejected',
+        subject: 'Appeal test case',
+        complainantStatement: 'Initial wage complaint statement.',
+        bothSidesReviewed: true,
+        decisionOutcome: 'dismissed_no_violation',
+        decisionReason: 'Initial finding dismissed claim due to incomplete receipt.',
+        decidedByUid: 'admin1',
+        decidedByEmail: 'admin1@livejobapp.in',
+        decidedAt: '2026-12-08T10:00:00Z',
+        criminalEscalationFlagged: false,
+        appealStatus: 'requested',
+        appealByUid: 'worker1',
+        appealReason: 'New signed muster roll photo uploaded now.',
+        coiStatus: 'clear',
+        assignedAdminUid: '',
+        recusedAdminUid: '',
+        biasObjectionByUid: '',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('disputes_private_contact/d_open').set({
+        disputeId: 'd_open',
+        complainantUid: 'worker1',
+        complainantRealName: 'Sunil Kumar',
+        complainantPhoneMasked: '+91-XXXXXX1234',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('fraud_reports/f_closed').set({
+        reporterId: 'worker1',
+        reporterName: 'Worker #erk1',
+        targetType: 'employer',
+        targetName: 'Fake Agency',
+        category: 'wage_theft',
+        description: 'Fraudulent fee demanded from laborers.',
+        status: 'action_taken',
+        actionTaken: 'account_blocked',
+        adminResolutionNote: 'Account permanently blocked after verification.',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('verification_requests/v_closed').set({
+        userId: 'worker1',
+        applicantName: 'Sunil Kumar',
+        accountRole: 'worker',
+        mobileVerified: true,
+        documentType: 'aadhaar_optional',
+        consentAccepted: true,
+        status: 'approved',
+        adminNote: 'Verified cleanly',
+        reviewedBy: 'admin1@livejobapp.in',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('admin_actions/log_existing').set({
+        adminUid: 'admin1',
+        adminEmail: 'admin1@livejobapp.in',
+        actionType: 'dispute_resolve',
+        targetId: 'd_appeal',
+        targetName: 'DSP-2026-10003',
+        reason: 'Recorded initial verdict with evidence.',
+        createdAt: now,
+      });
+
+      await db.doc('integrity_reports/ir_against_admin1').set({
+        reporterUid: 'worker1',
+        reporterAlias: 'Protected User #erk1',
+        reportCategory: 'bribery_demand',
+        accusedRole: 'admin',
+        accusedAdminUid: 'admin1',
+        accusedName: 'Normal Admin One',
+        description: 'Demanded bribe to favor respondent in wage dispute.',
+        status: 'submitted',
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+  });
+
+  after(async () => {
+    await testEnv.cleanup();
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 1: Normal User & Unauthenticated Attacker Tests
+  // -------------------------------------------------------------------------
+  it('1A. Normal user & unauthenticated user cannot escalate to Admin or edit Charter', async () => {
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+    const userDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+
+    await assertFails(
+      unauthDb.doc('admins/attacker').set({
+        uid: 'attacker',
+        email: 'a@b.com',
+        roleTitle: 'Lead Admin',
+        active: true,
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    await assertFails(
+      userDb.doc('admins/worker1').set({
+        uid: 'worker1',
+        email: 'worker1@example.com',
+        roleTitle: 'Lead Admin',
+        active: true,
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    await assertFails(
+      userDb.doc('admin_charter/primary_v1').set({
+        version: '9.9',
+        updatedByUid: 'worker1',
+        updatedByEmail: 'worker1@example.com',
+        powersList: ['All power'],
+        prohibitionsList: ['None'],
+        responsibilitiesList: ['None'],
+        escalationPolicy: 'Disabled by user attack',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  it('1B. Normal user cannot forge verified identity badge or read private KYC / private dispute contact', async () => {
+    const userDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const respondentDb = testEnv
+      .authenticatedContext('employer1', { email: 'emp1@example.com', email_verified: true })
+      .firestore();
+    const outsiderDb = testEnv
+      .authenticatedContext('outsider', { email: 'out@example.com', email_verified: true })
+      .firestore();
+
+    await assertFails(
+      userDb.doc('verification_public/worker1').set({
+        userId: 'worker1',
+        displayName: 'Sunil Kumar',
+        accountRole: 'worker',
+        mobileVerified: false,
+        identityVerified: true,
+        verificationStatus: 'approved',
+        available: true,
+        consentAccepted: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    await assertFails(respondentDb.doc('disputes_private_contact/d_open').get());
+    await assertFails(outsiderDb.doc('disputes/d_open').get());
+    await assertFails(outsiderDb.collection('users_private_kyc').get());
+  });
+
+  it('1C. Valid complainant/respondent can view their dispute, while XSS evidence URLs are rejected', async () => {
+    const workerDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+
+    await assertSucceeds(workerDb.doc('disputes/d_open').get());
+
+    await assertFails(
+      workerDb.collection('disputes/d_open/evidence').add({
+        disputeId: 'd_open',
+        uploaderUid: 'worker1',
+        partySide: 'complainant',
+        mediaType: 'document',
+        fileName: 'xss.pdf',
+        mimeType: 'application/pdf',
+        fileSizeBytes: 1024,
+        sha256Hash: 'abc1234567890123',
+        storageUrl: 'javascript:alert(1)',
+        caption: 'Bad payload',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 2: Normal Admin Security Boundaries
+  // -------------------------------------------------------------------------
+  it('2A. Normal Admin cannot mint admins, tamper with Charter, or delete any complaint/evidence/audit log', async () => {
+    const admin1Db = testEnv
+      .authenticatedContext('admin1', { email: 'admin1@livejobapp.in', email_verified: true })
+      .firestore();
+
+    await assertFails(
+      admin1Db.doc('admins/fake_admin').set({
+        uid: 'fake_admin',
+        email: 'fake@example.com',
+        roleTitle: 'Neutral Ombudsman Admin',
+        active: true,
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    await assertFails(admin1Db.doc('disputes/d_open').delete());
+    await assertFails(admin1Db.doc('fraud_reports/f_closed').delete());
+    await assertFails(admin1Db.doc('verification_requests/v_closed').delete());
+    await assertFails(admin1Db.doc('admin_actions/log_existing').delete());
+    await assertFails(
+      admin1Db.doc('admin_actions/log_existing').update({ reason: 'Tampered reason' })
+    );
+  });
+
+  it('2B. Unverified-email Admin token is blocked from Admin actions', async () => {
+    const unverifiedAdminDb = testEnv
+      .authenticatedContext('admin1', { email: 'admin1@livejobapp.in', email_verified: false })
+      .firestore();
+
+    await assertFails(unverifiedAdminDb.collection('admin_actions').get());
+  });
+
+  it('2C. Admin update on dispute without paired atomic admin_actions batch is rejected, while valid atomic verdict passes', async () => {
+    const admin2Db = testEnv
+      .authenticatedContext('admin2', { email: 'admin2@livejobapp.in', email_verified: true })
+      .firestore();
+
+    await assertFails(
+      admin2Db.doc('disputes/d_open').update({
+        status: 'resolved',
+        bothSidesReviewed: true,
+        decisionOutcome: 'wage_recovery_ordered',
+        decisionReason: 'Ordered employer to settle pending wages within 48 hours.',
+        decidedByUid: 'admin2',
+        decidedByEmail: 'admin2@livejobapp.in',
+        decidedAt: '2026-12-09T12:00:00Z',
+        lastAuditActionId: 'non_existent_audit_id',
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    const batch = admin2Db.batch();
+    const auditRef = admin2Db.collection('admin_actions').doc('audit_valid_1');
+    batch.update(admin2Db.doc('disputes/d_open'), {
+      status: 'resolved',
+      bothSidesReviewed: true,
+      decisionOutcome: 'wage_recovery_ordered',
+      decisionReason: 'Reviewed worker muster roll and employer reply; wage recovery ordered.',
+      decidedByUid: 'admin2',
+      decidedByEmail: 'admin2@livejobapp.in',
+      decidedAt: '2026-12-09T12:00:00Z',
+      lastAuditActionId: 'audit_valid_1',
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(auditRef, {
+      adminUid: 'admin2',
+      adminEmail: 'admin2@livejobapp.in',
+      actionType: 'dispute_resolve',
+      targetId: 'd_open',
+      targetName: 'DSP-2026-10001',
+      reason: 'Reviewed both sides and ordered wage settlement.',
+      createdAt: serverTimestamp(),
+    });
+
+    await assertSucceeds(batch.commit());
+  });
+
+  it('2D. COI Recused Admin and Accused Whistleblower Admin are completely locked out', async () => {
+    const admin1Db = testEnv
+      .authenticatedContext('admin1', { email: 'admin1@livejobapp.in', email_verified: true })
+      .firestore();
+    const admin2Db = testEnv
+      .authenticatedContext('admin2', { email: 'admin2@livejobapp.in', email_verified: true })
+      .firestore();
+
+    // admin1 recused from d_coi_recused -> cannot clear COI or decide it
+    const badBatch = admin1Db.batch();
+    badBatch.update(admin1Db.doc('disputes/d_coi_recused'), {
+      coiStatus: 'clear',
+      coiDeclaredByUid: 'admin1',
+      coiDeclarationNote: 'Trying to override recusal',
+      lastAuditActionId: 'audit_recused_try',
+      updatedAt: serverTimestamp(),
+    });
+    badBatch.set(admin1Db.doc('admin_actions/audit_recused_try'), {
+      adminUid: 'admin1',
+      adminEmail: 'admin1@livejobapp.in',
+      actionType: 'dispute_coi_declared',
+      targetId: 'd_coi_recused',
+      targetName: 'DSP-2026-10002',
+      reason: 'Attempting illegal clear',
+      createdAt: serverTimestamp(),
+    });
+    await assertFails(badBatch.commit());
+
+    // admin1 accused in ir_against_admin1 -> cannot read or update it
+    await assertFails(admin1Db.doc('integrity_reports/ir_against_admin1').get());
+
+    const selfCloseBatch = admin1Db.batch();
+    selfCloseBatch.update(admin1Db.doc('integrity_reports/ir_against_admin1'), {
+      status: 'under_independent_review',
+      neutralReviewerUid: 'admin1',
+      neutralReviewerEmail: 'admin1@livejobapp.in',
+      lastAuditActionId: 'audit_self_whistle',
+      updatedAt: serverTimestamp(),
+    });
+    selfCloseBatch.set(admin1Db.doc('admin_actions/audit_self_whistle'), {
+      adminUid: 'admin1',
+      adminEmail: 'admin1@livejobapp.in',
+      actionType: 'integrity_review_started',
+      targetId: 'ir_against_admin1',
+      targetName: 'Integrity',
+      reason: 'Self review attempt',
+      createdAt: serverTimestamp(),
+    });
+    await assertFails(selfCloseBatch.commit());
+
+    // Impartial admin2 CAN review the whistleblower report against admin1
+    await assertSucceeds(admin2Db.doc('integrity_reports/ir_against_admin1').get());
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 3: Lead Admin Governance & Immutability Limits
+  // -------------------------------------------------------------------------
+  it('3A. Even Lead Admin CANNOT delete or alter closed fraud_reports, verification_requests, or admin_actions', async () => {
+    const leadDb = testEnv
+      .authenticatedContext('leadAdmin', {
+        email: 'kushkumar001100@gmail.com',
+        email_verified: true,
+      })
+      .firestore();
+
+    await assertFails(leadDb.doc('admin_actions/log_existing').delete());
+    await assertFails(
+      leadDb.doc('admin_actions/log_existing').update({ reason: 'Lead Admin rewrite' })
+    );
+
+    const fraudEditBatch = leadDb.batch();
+    fraudEditBatch.update(leadDb.doc('fraud_reports/f_closed'), {
+      status: 'dismissed',
+      actionTaken: 'none',
+      adminResolutionNote: 'Lead admin trying to undo closed fraud report',
+      lastAuditActionId: 'audit_lead_fraud',
+      updatedAt: serverTimestamp(),
+    });
+    fraudEditBatch.set(leadDb.doc('admin_actions/audit_lead_fraud'), {
+      adminUid: 'leadAdmin',
+      adminEmail: 'kushkumar001100@gmail.com',
+      actionType: 'resolve_report',
+      targetId: 'f_closed',
+      targetName: 'Fake Agency',
+      reason: 'Attempted reversal of closed fraud case',
+      createdAt: serverTimestamp(),
+    });
+    await assertFails(fraudEditBatch.commit());
+
+    const verifEditBatch = leadDb.batch();
+    verifEditBatch.update(leadDb.doc('verification_requests/v_closed'), {
+      status: 'rejected',
+      adminNote: 'Retroactive reversal attempt',
+      reviewedBy: 'kushkumar001100@gmail.com',
+      lastAuditActionId: 'audit_lead_verif',
+      updatedAt: serverTimestamp(),
+    });
+    verifEditBatch.set(leadDb.doc('admin_actions/audit_lead_verif'), {
+      adminUid: 'leadAdmin',
+      adminEmail: 'kushkumar001100@gmail.com',
+      actionType: 'reject_verification',
+      targetId: 'worker1',
+      targetName: 'Sunil Kumar',
+      reason: 'Retroactive verification alteration attempt',
+      createdAt: serverTimestamp(),
+    });
+    await assertFails(verifEditBatch.commit());
+  });
+
+  it('3B. Secondary Lead Admin CANNOT deactivate or demote Bootstrap Recovery Admin, while Lead Admin roster management succeeds', async () => {
+    const lead2Db = testEnv
+      .authenticatedContext('leadAdmin2', { email: 'lead2@livejobapp.in', email_verified: true })
+      .firestore();
+
+    await assertFails(
+      lead2Db.doc('admins/leadAdmin').update({
+        active: false,
+        roleTitle: 'Fairness Review Officer',
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    await assertSucceeds(
+      lead2Db.doc('admins/admin3').set({
+        uid: 'admin3',
+        email: 'admin3@livejobapp.in',
+        displayName: 'New Neutral Admin',
+        roleTitle: 'Neutral Ombudsman Admin',
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 4: Independent Appeal Admin Verification
+  // -------------------------------------------------------------------------
+  it('4A. Original deciding Admin (admin1) CANNOT uphold or reopen Appeal; DIFFERENT impartial Admin (admin2) SUCCEEDS', async () => {
+    const admin1Db = testEnv
+      .authenticatedContext('admin1', { email: 'admin1@livejobapp.in', email_verified: true })
+      .firestore();
+    const admin2Db = testEnv
+      .authenticatedContext('admin2', { email: 'admin2@livejobapp.in', email_verified: true })
+      .firestore();
+
+    // admin1 (original decider) tries to uphold their own verdict -> MUST FAIL
+    const selfUpholdBatch = admin1Db.batch();
+    selfUpholdBatch.update(admin1Db.doc('disputes/d_appeal'), {
+      appealStatus: 'final_upheld',
+      appealAdminNote: 'Self-upholding my own initial ruling.',
+      appealDecidedByUid: 'admin1',
+      appealDecidedByEmail: 'admin1@livejobapp.in',
+      lastAuditActionId: 'audit_self_uphold',
+      updatedAt: serverTimestamp(),
+    });
+    selfUpholdBatch.set(admin1Db.doc('admin_actions/audit_self_uphold'), {
+      adminUid: 'admin1',
+      adminEmail: 'admin1@livejobapp.in',
+      actionType: 'dispute_uphold_appeal',
+      targetId: 'd_appeal',
+      targetName: 'DSP-2026-10003',
+      reason: 'Self-appeal attempt',
+      createdAt: serverTimestamp(),
+    });
+    await assertFails(selfUpholdBatch.commit());
+
+    // admin2 (different impartial admin) reopens Appeal -> MUST SUCCEED
+    const reopenBatch = admin2Db.batch();
+    reopenBatch.update(admin2Db.doc('disputes/d_appeal'), {
+      status: 'under_review',
+      appealStatus: 'reopened',
+      appealAdminNote: 'Independent Appeal Judge reviewing new signed muster roll evidence.',
+      appealDecidedByUid: 'admin2',
+      appealDecidedByEmail: 'admin2@livejobapp.in',
+      lastAuditActionId: 'audit_appeal_reopen',
+      updatedAt: serverTimestamp(),
+    });
+    reopenBatch.set(admin2Db.doc('admin_actions/audit_appeal_reopen'), {
+      adminUid: 'admin2',
+      adminEmail: 'admin2@livejobapp.in',
+      actionType: 'dispute_reopen_appeal',
+      targetId: 'd_appeal',
+      targetName: 'DSP-2026-10003',
+      reason: 'Reopened appeal independently.',
+      createdAt: serverTimestamp(),
+    });
+    await assertSucceeds(reopenBatch.commit());
+
+    // admin1 still cannot enter Post-Appeal final verdict -> MUST FAIL
+    const selfPostVerdict = admin1Db.batch();
+    selfPostVerdict.update(admin1Db.doc('disputes/d_appeal'), {
+      status: 'rejected',
+      bothSidesReviewed: true,
+      decisionOutcome: 'dismissed_no_violation',
+      decisionReason: 'Trying to override appeal reopening from original decider account.',
+      appealStatus: 'final_upheld',
+      appealDecidedByUid: 'admin1',
+      appealDecidedByEmail: 'admin1@livejobapp.in',
+      decidedAt: '2026-12-09T12:15:00Z',
+      lastAuditActionId: 'audit_self_post',
+      updatedAt: serverTimestamp(),
+    });
+    selfPostVerdict.set(admin1Db.doc('admin_actions/audit_self_post'), {
+      adminUid: 'admin1',
+      adminEmail: 'admin1@livejobapp.in',
+      actionType: 'dispute_reject',
+      targetId: 'd_appeal',
+      targetName: 'DSP-2026-10003',
+      reason: 'Unauthorized original decider post-appeal write',
+      createdAt: serverTimestamp(),
+    });
+    await assertFails(selfPostVerdict.commit());
+
+    // admin2 enters independent Post-Appeal final verdict -> MUST SUCCEED
+    const finalAppealBatch = admin2Db.batch();
+    finalAppealBatch.update(admin2Db.doc('disputes/d_appeal'), {
+      status: 'resolved',
+      bothSidesReviewed: true,
+      decisionOutcome: 'wage_recovery_ordered',
+      decisionReason: 'Muster roll verified by independent appeal judge; full wage recovery ordered.',
+      appealStatus: 'final_upheld',
+      appealDecidedByUid: 'admin2',
+      appealDecidedByEmail: 'admin2@livejobapp.in',
+      decidedAt: '2026-12-09T12:20:00Z',
+      lastAuditActionId: 'audit_appeal_final',
+      updatedAt: serverTimestamp(),
+    });
+    finalAppealBatch.set(admin2Db.doc('admin_actions/audit_appeal_final'), {
+      adminUid: 'admin2',
+      adminEmail: 'admin2@livejobapp.in',
+      actionType: 'dispute_resolve',
+      targetId: 'd_appeal',
+      targetName: 'DSP-2026-10003',
+      reason: 'Independent Appeal Judge resolved dispute in worker favor.',
+      createdAt: serverTimestamp(),
+    });
+    await assertSucceeds(finalAppealBatch.commit());
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 5: Firebase Storage Security Rules Tests
+  // -------------------------------------------------------------------------
+  it('5A. Storage blocks unauthenticated access, bucket listing, SVG XSS, /private_kyc, and outsider downloads', async () => {
+    const unauthStorage = testEnv.unauthenticatedContext().storage(BUCKET_URL);
+    const workerStorage = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+    const outsiderStorage = testEnv
+      .authenticatedContext('outsider', { email: 'out@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+    const leadStorage = testEnv
+      .authenticatedContext('leadAdmin', {
+        email: 'kushkumar001100@gmail.com',
+        email_verified: true,
+      })
+      .storage(BUCKET_URL);
+
+    const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+    await assertFails(
+      unauthStorage.ref('dispute_evidence/d_open/worker1/proof.png').put(pngBytes, {
+        contentType: 'image/png',
+      })
+    );
+
+    await assertFails(
+      workerStorage.ref('dispute_evidence/d_open/worker1/xss.svg').put(Buffer.from('<svg/>'), {
+        contentType: 'image/svg+xml',
+      })
+    );
+
+    await assertSucceeds(
+      workerStorage.ref('dispute_evidence/d_open/worker1/proof.png').put(pngBytes, {
+        contentType: 'image/png',
+      })
+    );
+
+    await assertFails(outsiderStorage.ref('dispute_evidence/d_open/worker1/proof.png').getDownloadURL());
+    await assertFails(leadStorage.ref('dispute_evidence/d_open/worker1').listAll());
+    await assertFails(workerStorage.ref('dispute_evidence/d_open/worker1/proof.png').delete());
+
+    await assertFails(
+      leadStorage.ref('private_kyc/worker1/aadhaar.png').put(pngBytes, {
+        contentType: 'image/png',
+      })
+    );
+  });
+
+  it('5B. Storage blocks COI-recused Admin from downloading evidence while allowing non-recused Admin', async () => {
+    const workerStorage = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+    const recusedAdminStorage = testEnv
+      .authenticatedContext('admin1', { email: 'admin1@livejobapp.in', email_verified: true })
+      .storage(BUCKET_URL);
+    const neutralAdminStorage = testEnv
+      .authenticatedContext('admin2', { email: 'admin2@livejobapp.in', email_verified: true })
+      .storage(BUCKET_URL);
+
+    await assertSucceeds(
+      workerStorage
+        .ref('dispute_evidence/d_coi_recused/worker1/coi_proof.pdf')
+        .put(Buffer.from('%PDF-1.4'), { contentType: 'application/pdf' })
+    );
+
+    await assertFails(
+      recusedAdminStorage.ref('dispute_evidence/d_coi_recused/worker1/coi_proof.pdf').getDownloadURL()
+    );
+    await assertSucceeds(
+      neutralAdminStorage.ref('dispute_evidence/d_coi_recused/worker1/coi_proof.pdf').getDownloadURL()
+    );
+  });
+});

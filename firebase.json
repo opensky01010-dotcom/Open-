@@ -1,0 +1,25 @@
+{
+  "firestore": {
+    "database": "ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b",
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "emulators": {
+    "auth": {
+      "port": 9099
+    },
+    "firestore": {
+      "port": 8080
+    },
+    "storage": {
+      "port": 9199
+    },
+    "ui": {
+      "enabled": true,
+      "port": 4000
+    },
+    "singleProjectMode": true
+  }
+}

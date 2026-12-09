@@ -1,14 +1,34 @@
 import React, { useState } from 'react';
-import { Job, Language, User } from '../types';
+import { ContactRequest, Job, Language, User, UserRole, WorkerPrivacySettings } from '../types';
 import { PROFESSIONS } from '../data/mockData';
+import {
+  AGRICULTURE_TASKS,
+  getAgriUiStrings,
+  isAgricultureProfession,
+} from '../data/agricultureData';
 import { getTranslations, getProfessionLabel } from '../data/translations';
 import { getLocalizedJob } from '../utils/translateJob';
-import { MapPin, Navigation, Filter, ShieldCheck, Zap, Hammer, Wrench, Paintbrush, Truck, Users, Home, Flame, Compass, Map as MapIcon, List } from 'lucide-react';
+import {
+  canEmployerViewWorkerContact,
+  getApproximateCoords,
+  getPrivacyStrings,
+  getPublicJobAddress,
+  isWorkerVisibleOnPublicMap,
+  maskHomeAddress,
+  maskPhoneNumber,
+} from '../utils/locationPrivacy';
+import { MapPin, Navigation, Filter, ShieldCheck, Zap, Hammer, Wrench, Paintbrush, Truck, Users, Home, Flame, Compass, Map as MapIcon, List, Sprout, Lock, Ban, Power, Send, PhoneCall } from 'lucide-react';
 
 interface MapViewProps {
   jobs: Job[];
   workers: User[];
   language: Language;
+  currentRole?: UserRole;
+  viewerId?: string;
+  contactRequests?: ContactRequest[];
+  workerPrivacy?: WorkerPrivacySettings;
+  onToggleLocationConsent?: (allow: boolean) => void;
+  onRevokeLocationConsent?: () => void;
   onSelectJob: (job: Job) => void;
   onSelectWorker?: (worker: User) => void;
 }
@@ -17,17 +37,30 @@ export const MapView: React.FC<MapViewProps> = ({
   jobs,
   workers,
   language,
+  currentRole = 'worker',
+  viewerId = 'current_employer',
+  contactRequests = [],
+  workerPrivacy,
+  onToggleLocationConsent,
+  onRevokeLocationConsent,
   onSelectJob,
   onSelectWorker,
 }) => {
   const t = getTranslations(language);
+  const agriUi = getAgriUiStrings(language);
+  const privStrings = getPrivacyStrings(language);
+  const isHi = language === 'hi';
   const [selectedDistance, setSelectedDistance] = useState<number>(10); // km
+  const [categoryFilter, setCategoryFilter] = useState<'all' | 'agriculture'>('all');
   const [selectedProfession, setSelectedProfession] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'jobs' | 'workers'>('jobs');
   const [displayStyle, setDisplayStyle] = useState<'canvas' | 'list'>('canvas');
   const [searchQuery] = useState<string>('');
 
   const getProfessionIcon = (prof: string) => {
+    if (isAgricultureProfession(prof)) {
+      return <Sprout className="w-4 h-4 text-lime-700" />;
+    }
     switch (prof) {
       case 'carpenter': return <Hammer className="w-4 h-4 text-amber-700" />;
       case 'plumber': return <Wrench className="w-4 h-4 text-blue-600" />;
@@ -44,6 +77,8 @@ export const MapView: React.FC<MapViewProps> = ({
   const filteredJobs = jobs.filter(job => {
     const isClosed = job.filledVacancies && job.vacancies && job.filledVacancies >= job.vacancies;
     if (isClosed) return false;
+    const isAgri = job.category === 'agriculture' || isAgricultureProfession(job.profession);
+    if (categoryFilter === 'agriculture' && !isAgri) return false;
     const matchesDist = job.location.distanceKm <= selectedDistance;
     const matchesProf = selectedProfession === 'all' || job.profession === selectedProfession;
     const matchesSearch = job.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -52,7 +87,14 @@ export const MapView: React.FC<MapViewProps> = ({
   });
 
   const filteredWorkers = workers.filter(w => {
-    const matchesProf = selectedProfession === 'all' || w.profession === selectedProfession;
+    if (!isWorkerVisibleOnPublicMap(w)) return false;
+    const isAgriWorker =
+      isAgricultureProfession(w.profession || '') || Boolean(w.farmDetails?.agriSkills?.length);
+    if (categoryFilter === 'agriculture' && !isAgriWorker) return false;
+    const matchesProf =
+      selectedProfession === 'all' ||
+      w.profession === selectedProfession ||
+      Boolean(w.farmDetails?.agriSkills?.includes(selectedProfession));
     return matchesProf;
   });
 
@@ -122,27 +164,107 @@ export const MapView: React.FC<MapViewProps> = ({
           ))}
         </div>
 
-        {/* Profession Filter */}
+        {/* Category + Profession Filter */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 text-xs">
           <button
-            onClick={() => setSelectedProfession('all')}
-            className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap ${
-              selectedProfession === 'all' ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-600'
+            onClick={() => {
+              setCategoryFilter('all');
+              setSelectedProfession('all');
+            }}
+            className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap border ${
+              categoryFilter === 'all' && selectedProfession === 'all'
+                ? 'bg-emerald-800 text-white border-emerald-800'
+                : 'bg-slate-100 text-slate-700 border-slate-200'
             }`}
           >
             {t.allProfessions}
           </button>
-          {PROFESSIONS.map((p) => (
-            <button
-              key={p.id}
-              onClick={() => setSelectedProfession(p.id)}
-              className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap flex items-center gap-1 ${
-                selectedProfession === p.id ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {getProfessionLabel(p.id, language)}
-            </button>
-          ))}
+          <button
+            onClick={() => {
+              setCategoryFilter('agriculture');
+              setSelectedProfession('all');
+            }}
+            className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap border flex items-center gap-1 ${
+              categoryFilter === 'agriculture'
+                ? 'bg-lime-700 text-white border-lime-700 shadow-sm'
+                : 'bg-lime-50 text-lime-800 border-lime-200 hover:bg-lime-100'
+            }`}
+          >
+            🌾 {agriUi.agriCategoryTab}
+          </button>
+          {categoryFilter === 'agriculture'
+            ? AGRICULTURE_TASKS.map((task) => (
+                <button
+                  key={task.id}
+                  onClick={() => setSelectedProfession(task.id)}
+                  className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap flex items-center gap-1 ${
+                    selectedProfession === task.id
+                      ? 'bg-lime-800 text-white'
+                      : 'bg-lime-50 text-lime-900 border border-lime-200'
+                  }`}
+                >
+                  <span>{task.emoji}</span>
+                  <span>{getProfessionLabel(task.id, language)}</span>
+                </button>
+              ))
+            : (
+              <>
+                {PROFESSIONS.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setSelectedProfession(p.id)}
+                    className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap flex items-center gap-1 ${
+                      selectedProfession === p.id ? 'bg-emerald-800 text-white' : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {getProfessionLabel(p.id, language)}
+                  </button>
+                ))}
+                {AGRICULTURE_TASKS.map((task) => (
+                  <button
+                    key={task.id}
+                    onClick={() => setSelectedProfession(task.id)}
+                    className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap flex items-center gap-1 ${
+                      selectedProfession === task.id
+                        ? 'bg-lime-800 text-white'
+                        : 'bg-lime-50 text-lime-900 border border-lime-200'
+                    }`}
+                  >
+                    <span>{task.emoji}</span>
+                    <span>{getProfessionLabel(task.id, language)}</span>
+                  </button>
+                ))}
+              </>
+            )}
+        </div>
+
+        {/* Location Privacy Bar */}
+        <div className="bg-blue-50 border border-blue-200 rounded-xl px-2.5 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex items-center gap-1.5 text-blue-950 font-semibold">
+            <Lock className="w-3.5 h-3.5 text-blue-700 flex-shrink-0" />
+            <span>{privStrings.publicMapNotice}</span>
+          </div>
+          {currentRole === 'worker' && workerPrivacy && onToggleLocationConsent && onRevokeLocationConsent && (
+            <div className="flex items-center gap-1.5">
+              {workerPrivacy.locationSharingConsent ? (
+                <button
+                  type="button"
+                  onClick={onRevokeLocationConsent}
+                  className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg font-bold inline-flex items-center gap-1"
+                >
+                  <Ban className="w-3 h-3" /> {isHi ? 'Location OFF / वापस लें' : 'Revoke OFF'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onToggleLocationConsent(true)}
+                  className="px-2 py-0.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold inline-flex items-center gap-1"
+                >
+                  <Power className="w-3 h-3" /> {isHi ? 'अनुमति से Location ON' : 'Allow Location ON'}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -193,7 +315,7 @@ export const MapView: React.FC<MapViewProps> = ({
                           {locJob.title}
                         </span>
                         <span className="text-[9px] text-emerald-600 group-hover:text-emerald-200 font-bold">
-                          ₹{job.salaryDaily}{t.perDay} • {job.location.distanceKm} km
+                          ₹{job.salaryDaily}{t.perDay} • ~{job.location.distanceKm} km
                         </span>
                       </div>
                     </div>
@@ -203,10 +325,17 @@ export const MapView: React.FC<MapViewProps> = ({
               })}
 
               {viewMode === 'workers' && filteredWorkers.map((worker, idx) => {
+                const approx = getApproximateCoords(worker.location.lat, worker.location.lng, worker.id);
                 const angle = (idx * (360 / Math.max(1, filteredWorkers.length))) * (Math.PI / 180);
-                const radius = 80 + (idx * 30);
+                const radius = 85 + (idx * 28);
                 const topOffset = Math.sin(angle) * radius;
                 const leftOffset = Math.cos(angle) * radius;
+                const { allowed } = canEmployerViewWorkerContact(
+                  worker.id,
+                  viewerId,
+                  contactRequests,
+                  currentRole
+                );
 
                 return (
                   <div
@@ -215,15 +344,20 @@ export const MapView: React.FC<MapViewProps> = ({
                     style={{ transform: `translate(${leftOffset}px, ${topOffset}px)` }}
                     className="absolute z-20 cursor-pointer group flex flex-col items-center"
                   >
-                    <div className="bg-white hover:bg-blue-700 hover:text-white text-slate-800 px-3 py-1.5 rounded-xl shadow-lg border border-blue-300 flex items-center space-x-1.5 transition transform hover:scale-110">
-                      <div className="w-6 h-6 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-xs">
-                        {worker.name.charAt(0)}
-                      </div>
-                      <div className="text-left">
-                        <span className="text-[11px] font-bold block leading-tight">{worker.name}</span>
-                        <span className="text-[9px] text-blue-600 group-hover:text-blue-200 font-bold">
-                          {worker.profession ? getProfessionLabel(worker.profession, language) : ''} • ₹{worker.expectedSalary}{t.perMonth}
-                        </span>
+                    {/* Approximate Zone Radius Ring */}
+                    <div className="p-2 rounded-full border-2 border-dashed border-blue-400/80 bg-blue-400/15">
+                      <div className="bg-white hover:bg-blue-700 hover:text-white text-slate-800 px-3 py-1.5 rounded-xl shadow-lg border border-blue-300 flex items-center space-x-1.5 transition transform hover:scale-105">
+                        <div className="w-6 h-6 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-xs">
+                          {worker.name.charAt(0)}
+                        </div>
+                        <div className="text-left">
+                          <span className="text-[11px] font-bold block leading-tight">
+                            {worker.name} {allowed ? '✓' : '🔒'}
+                          </span>
+                          <span className="text-[9px] text-blue-700 group-hover:text-blue-200 font-bold">
+                            {worker.profession ? getProfessionLabel(worker.profession, language) : ''} • ~{approx.zoneRadiusKm} km Zone
+                          </span>
+                        </div>
                       </div>
                     </div>
                     <div className="w-2 h-2 bg-blue-600 rotate-45 -mt-1 shadow"></div>
@@ -246,7 +380,13 @@ export const MapView: React.FC<MapViewProps> = ({
                 <div>
                   <div className="flex justify-between items-start">
                     <div className="flex items-center space-x-2">
-                      <div className="p-2 bg-emerald-50 rounded-lg">
+                      <div
+                        className={`p-2 rounded-lg ${
+                          job.category === 'agriculture' || isAgricultureProfession(job.profession)
+                            ? 'bg-lime-100'
+                            : 'bg-emerald-50'
+                        }`}
+                      >
                         {getProfessionIcon(job.profession)}
                       </div>
                       <div>
@@ -254,8 +394,15 @@ export const MapView: React.FC<MapViewProps> = ({
                           {locJob.title}
                         </h4>
                         <p className="text-xs text-slate-500 flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-emerald-600" /> {job.location.address} • <strong className="text-emerald-700">{job.location.distanceKm} km</strong>
+                          <MapPin className="w-3 h-3 text-emerald-600" /> {getPublicJobAddress(job, false, language)} • <strong className="text-emerald-700">~{job.location.distanceKm} km</strong>
                         </p>
+                        {(job.workDate || job.cropOrFarmInfo) && (
+                          <p className="text-[11px] text-lime-800 font-semibold mt-0.5 line-clamp-1">
+                            🌾 {job.workDate ? `${job.workDate}` : ''}
+                            {job.workDate && job.cropOrFarmInfo ? ' • ' : ''}
+                            {job.cropOrFarmInfo || ''}
+                          </p>
+                        )}
                       </div>
                     </div>
                     {job.urgent && (
@@ -287,27 +434,52 @@ export const MapView: React.FC<MapViewProps> = ({
               );
             })}
 
-            {viewMode === 'workers' && filteredWorkers.map((worker) => (
-              <div
-                key={worker.id}
-                onClick={() => onSelectWorker && onSelectWorker(worker)}
-                className="bg-white rounded-xl p-3.5 shadow-md border border-blue-100 hover:border-blue-500 cursor-pointer transition flex items-center space-x-3"
-              >
-                <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-lg">
-                  {worker.name.charAt(0)}
-                </div>
-                <div className="flex-1">
-                  <div className="flex items-center space-x-1">
-                    <h4 className="font-bold text-slate-900 text-sm">{worker.name}</h4>
-                    {worker.verified && <ShieldCheck className="w-4 h-4 text-emerald-600" />}
+            {viewMode === 'workers' && filteredWorkers.map((worker) => {
+              const { allowed, request } = canEmployerViewWorkerContact(
+                worker.id,
+                viewerId,
+                contactRequests,
+                currentRole
+              );
+              return (
+                <div
+                  key={worker.id}
+                  onClick={() => onSelectWorker && onSelectWorker(worker)}
+                  className="bg-white rounded-xl p-3.5 shadow-md border border-blue-100 hover:border-blue-500 cursor-pointer transition flex items-center space-x-3"
+                >
+                  <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-lg flex-shrink-0">
+                    {worker.name.charAt(0)}
                   </div>
-                  <p className="text-xs text-slate-500 capitalize">{worker.profession} • {worker.experienceYears} yrs exp</p>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center space-x-1">
+                      <h4 className="font-bold text-slate-900 text-sm truncate">{worker.name}</h4>
+                      {worker.verified && <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0" />}
+                    </div>
+                    <p className="text-xs text-slate-500 truncate">
+                      {worker.profession ? getProfessionLabel(worker.profession, language) : ''} • {maskHomeAddress(worker.location.address, language)}
+                    </p>
+                    <p className="text-[11px] font-mono text-slate-600 mt-0.5">
+                      {allowed ? worker.phone : maskPhoneNumber(worker.phone)}
+                    </p>
+                  </div>
+                  <div className="text-right flex-shrink-0">
+                    {allowed ? (
+                      <span className="px-2.5 py-1 bg-emerald-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1">
+                        <PhoneCall className="w-3 h-3" /> {t.call}
+                      </span>
+                    ) : request?.status === 'pending' ? (
+                      <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-lg text-[10px] font-bold block">
+                        ⏳ Sent
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 bg-blue-700 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1">
+                        <Send className="w-3 h-3" /> Request
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-xs font-bold text-emerald-700 block">₹{worker.expectedSalary}/mo</span>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

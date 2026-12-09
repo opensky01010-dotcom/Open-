@@ -1,64 +1,137 @@
 import React, { useState } from 'react';
-import { Language } from '../types';
-import { TRANSLATIONS } from '../data/mockData';
-import { MessageSquareWarning, Send, X, ShieldAlert, CheckCircle, PhoneCall } from 'lucide-react';
+import { Job, Language } from '../types';
+import { getTranslations } from '../data/translations';
+import {
+  Send,
+  X,
+  ShieldAlert,
+  PhoneCall,
+  HeartPulse,
+  CheckCircle,
+  FileText,
+} from 'lucide-react';
+
+interface SavedComplaint {
+  ticketId: string;
+  filerRole: 'worker' | 'employer';
+  category: string;
+  employerName: string;
+  evidenceNote?: string;
+  details: string;
+  replyNote?: string;
+  createdAt: string;
+}
 
 interface GrievanceModalProps {
   language: Language;
+  initialJob?: Job | null;
   onClose: () => void;
+  onOpenInsuranceClaim?: () => void;
+  onOpenFullDisputeCenter?: () => void;
 }
 
-export const GrievanceModal: React.FC<GrievanceModalProps> = ({ language, onClose }) => {
-  const t = TRANSLATIONS[language];
-  const [category, setCategory] = useState<'payment' | 'fraud' | 'safety' | 'dispute' | 'other'>('payment');
-  const [description, setDescription] = useState('');
-  const [messages, setMessages] = useState<Array<{ sender: 'user' | 'support'; text: string; time: string }>>([
+export const GrievanceModal: React.FC<GrievanceModalProps> = ({
+  language,
+  initialJob,
+  onClose,
+  onOpenInsuranceClaim,
+  onOpenFullDisputeCenter,
+}) => {
+  const t = getTranslations(language);
+  const isHi = language === 'hi';
+
+  const [filerRole, setFilerRole] = useState<'worker' | 'employer'>('worker');
+  const [category, setCategory] = useState<
+    'accident' | 'safety' | 'payment' | 'fraud' | 'insurance' | 'quality_tools'
+  >('safety');
+  const [employerContext, setEmployerContext] = useState(
+    initialJob ? `${initialJob.employerName} — ${initialJob.location.address}` : ''
+  );
+  const [evidenceNote, setEvidenceNote] = useState('');
+  const [messages, setMessages] = useState<
+    Array<{ sender: 'user' | 'support'; text: string; time: string }>
+  >([
     {
       sender: 'support',
-      text: language === 'hi' 
-        ? 'नमस्कार! लाइव जॉब सपोर्ट एंड ग्रीवांस सेल में आपका स्वागत है। आपकी क्या शिकायत या विवाद है? हम 24 घंटे के भीतर न्यायसंगत समाधान सुनिश्चित करते हैं।'
-        : 'Hello! Welcome to Live Job Support & Grievance Cell. What is your complaint or dispute? We ensure fair resolution within 24 hours.',
-      time: '10:00 AM'
-    }
+      text: isHi
+        ? 'नमस्कार! लाइव जॉब निष्पक्ष शिकायत व विवाद समाधान केंद्र में स्वागत है। यहाँ कामगार और काम देने वाले दोनों शिकायत दर्ज कर सकते हैं, सबूत जोड़ सकते हैं और जवाब दे सकते हैं।'
+        : 'Welcome to Live Job Fair Grievance & Dispute Cell. Both workers and employers can file complaints, attach evidence notes, and respond.',
+      time: 'Live',
+    },
   ]);
   const [inputMsg, setInputMsg] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [savedComplaints, setSavedComplaints] = useState<SavedComplaint[]>(() => {
+    try {
+      const raw = localStorage.getItem('livejob_complaints');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputMsg.trim() && !description.trim()) return;
+    if (!inputMsg.trim()) return;
 
-    const userText = inputMsg || `${category.toUpperCase()}: ${description}`;
-    const newMsgs = [...messages, { sender: 'user' as const, text: userText, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }];
+    const ticketId = `LJ-${Math.floor(1000 + Math.random() * 9000)}`;
+    const roleLabel =
+      filerRole === 'worker' ? (isHi ? 'कामगार' : 'Worker') : isHi ? 'नियोक्ता' : 'Employer';
+    const userText = `[${roleLabel}] ${category.toUpperCase()}${
+      employerContext ? ` (${employerContext})` : ''
+    }: ${inputMsg.trim()}${evidenceNote ? ` | 📎 सबूत: ${evidenceNote.trim()}` : ''}`;
+    const timeNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    const newMsgs = [...messages, { sender: 'user' as const, text: userText, time: timeNow }];
     setMessages(newMsgs);
+
+    const record: SavedComplaint = {
+      ticketId,
+      filerRole,
+      category,
+      employerName: employerContext.trim() || 'General',
+      evidenceNote: evidenceNote.trim() || undefined,
+      details: inputMsg.trim(),
+      createdAt: timeNow,
+    };
+    const updatedList = [record, ...savedComplaints].slice(0, 10);
+    setSavedComplaints(updatedList);
+    localStorage.setItem('livejob_complaints', JSON.stringify(updatedList));
+
     setInputMsg('');
-    setDescription('');
+    setEvidenceNote('');
     setSubmitted(true);
 
     setTimeout(() => {
-      setMessages(prev => [
+      setMessages((prev) => [
         ...prev,
         {
           sender: 'support',
-          text: language === 'hi'
-            ? 'तैयार! आपकी शिकायत (Ticket #LJ-9821) दर्ज कर ली गई है। हमारी लीगल और सपोर्ट टीम इसकी जांच कर रही है और आपको तुरंत कॉल किया जाएगा।'
-            : 'Received! Your complaint (Ticket #LJ-9821) has been registered. Our legal and support team is investigating and will call you shortly.',
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-        }
+          text: isHi
+            ? `शिकायत व सबूत रिकॉर्ड सुरक्षित हो गए (Ticket #${ticketId})। दूसरे पक्ष को जवाब देने का अवसर दिया जाएगा और 24 घंटे में निष्पक्ष कार्रवाई की जाएगी।`
+            : `Complaint & evidence recorded (Ticket #${ticketId}). Both parties will get an opportunity to respond within 24 hours.`,
+          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
       ]);
-    }, 1200);
+    }, 500);
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[90vh] border border-slate-200">
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh] border border-slate-200">
         {/* Header */}
         <div className="bg-gradient-to-r from-red-700 to-rose-800 p-4 text-white flex justify-between items-center">
           <div className="flex items-center space-x-2">
-            <ShieldAlert className="w-6 h-6 text-yellow-300 animate-pulse" />
+            <ShieldAlert className="w-6 h-6 text-yellow-300" />
             <div>
-              <h3 className="font-bold text-base">{language === 'hi' ? 'शिकायत और विवाद समाधान केंद्र' : 'Grievance & Dispute Resolution'}</h3>
-              <p className="text-xs text-red-100">{language === 'hi' ? 'धोखाधड़ी, मजदूरी भुगतान या सुरक्षा संबंधी शिकायत दर्ज करें' : 'Report fraud, non-payment, or safety issues'}</p>
+              <h3 className="font-bold text-base">
+                {isHi ? 'निष्पक्ष शिकायत व विवाद समाधान केंद्र' : 'Fair Grievance & Dispute Resolution'}
+              </h3>
+              <p className="text-xs text-red-100">
+                {isHi
+                  ? 'कामगार और काम देने वाले दोनों के लिए शिकायत, सबूत व जवाब प्रणाली'
+                  : 'For both Workers & Employers — File complaints, attach proof & reply'}
+              </p>
             </div>
           </div>
           <button onClick={onClose} className="p-1 hover:bg-white/20 rounded-full transition">
@@ -66,41 +139,142 @@ export const GrievanceModal: React.FC<GrievanceModalProps> = ({ language, onClos
           </button>
         </div>
 
-        {/* Category selector if not submitted */}
+        {onOpenFullDisputeCenter && (
+          <div className="bg-indigo-950 text-white px-4 py-2.5 flex items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-indigo-100">
+              {isHi
+                ? '⚖️ फोटो/वीडियो सबूत, बराबर जवाब व Admin जाँच वाले Dispute Portal में जाएँ:'
+                : '⚖️ Upload Photo/Video proof & get tracked Admin review:'}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenFullDisputeCenter();
+              }}
+              className="px-3 py-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg font-bold whitespace-nowrap"
+            >
+              {isHi ? 'Dispute Portal खोलें' : 'Open Dispute Portal'}
+            </button>
+          </div>
+        )}
+
+        {/* Role & Category & Evidence */}
         {!submitted && (
-          <div className="p-4 bg-red-50 border-b border-red-100">
-            <label className="block text-xs font-bold text-red-900 mb-2">
-              {language === 'hi' ? 'शिकायत का विषय चुनें (Select Issue Category):' : 'Select Complaint Category:'}
-            </label>
-            <div className="grid grid-cols-2 gap-2 text-xs">
+          <div className="p-4 bg-red-50 border-b border-red-100 space-y-2.5">
+            {/* Filer Role Toggle */}
+            <div className="flex bg-white p-1 rounded-xl border border-red-200 text-xs font-bold">
               <button
                 type="button"
-                onClick={() => setCategory('payment')}
-                className={`p-2 rounded-lg font-medium border text-left transition ${category === 'payment' ? 'bg-red-600 text-white border-red-600 shadow' : 'bg-white text-slate-700 border-red-200 hover:bg-red-100'}`}
+                onClick={() => setFilerRole('worker')}
+                className={`flex-1 py-1.5 rounded-lg transition ${
+                  filerRole === 'worker' ? 'bg-red-600 text-white shadow' : 'text-slate-600'
+                }`}
               >
-                💰 {language === 'hi' ? 'मजदूरी / भुगतान विवाद' : 'Salary / Payment Dispute'}
+                👷 {isHi ? 'मैं कामगार हूँ' : 'I am a Worker'}
               </button>
               <button
                 type="button"
-                onClick={() => setCategory('fraud')}
-                className={`p-2 rounded-lg font-medium border text-left transition ${category === 'fraud' ? 'bg-red-600 text-white border-red-600 shadow' : 'bg-white text-slate-700 border-red-200 hover:bg-red-100'}`}
+                onClick={() => setFilerRole('employer')}
+                className={`flex-1 py-1.5 rounded-lg transition ${
+                  filerRole === 'employer' ? 'bg-red-600 text-white shadow' : 'text-slate-600'
+                }`}
               >
-                ⚠️ {language === 'hi' ? 'धोखाधड़ी (Fraud / Scam)' : 'Fraud / Scam Report'}
+                🏢 {isHi ? 'मैं काम देने वाला हूँ' : 'I am an Employer'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setCategory('accident')}
+                className={`p-2 rounded-lg font-medium border text-left transition ${
+                  category === 'accident'
+                    ? 'bg-red-600 text-white border-red-600 shadow'
+                    : 'bg-white text-slate-700 border-red-200'
+                }`}
+              >
+                🚑 {isHi ? 'कार्यस्थल दुर्घटना' : 'Site Accident'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCategory('payment')}
+                className={`p-2 rounded-lg font-medium border text-left transition ${
+                  category === 'payment'
+                    ? 'bg-red-600 text-white border-red-600 shadow'
+                    : 'bg-white text-slate-700 border-red-200'
+                }`}
+              >
+                💰 {isHi ? 'मजदूरी / भुगतान' : 'Wage Dispute'}
               </button>
               <button
                 type="button"
                 onClick={() => setCategory('safety')}
-                className={`p-2 rounded-lg font-medium border text-left transition ${category === 'safety' ? 'bg-red-600 text-white border-red-600 shadow' : 'bg-white text-slate-700 border-red-200 hover:bg-red-100'}`}
+                className={`p-2 rounded-lg font-medium border text-left transition ${
+                  category === 'safety'
+                    ? 'bg-red-600 text-white border-red-600 shadow'
+                    : 'bg-white text-slate-700 border-red-200'
+                }`}
               >
-                🚨 {language === 'hi' ? 'सुरक्षा या दुर्घटना (Safety)' : 'Safety / Accident'}
+                ⛑️ {isHi ? 'सुरक्षा की कमी' : 'Unsafe Site'}
               </button>
               <button
                 type="button"
-                onClick={() => setCategory('dispute')}
-                className={`p-2 rounded-lg font-medium border text-left transition ${category === 'dispute' ? 'bg-red-600 text-white border-red-600 shadow' : 'bg-white text-slate-700 border-red-200 hover:bg-red-100'}`}
+                onClick={() => setCategory('quality_tools')}
+                className={`p-2 rounded-lg font-medium border text-left transition ${
+                  category === 'quality_tools'
+                    ? 'bg-red-600 text-white border-red-600 shadow'
+                    : 'bg-white text-slate-700 border-red-200'
+                }`}
               >
-                ⚔️ {language === 'hi' ? 'आपसी विवाद (Larai / Dispute)' : 'Labor Dispute'}
+                🛠️ {isHi ? 'औजार / गुणवत्ता विवाद' : 'Tools / Quality'}
               </button>
+              <button
+                type="button"
+                onClick={() => setCategory('insurance')}
+                className={`p-2 rounded-lg font-medium border text-left transition ${
+                  category === 'insurance'
+                    ? 'bg-red-600 text-white border-red-600 shadow'
+                    : 'bg-white text-slate-700 border-red-200'
+                }`}
+              >
+                🏥 {isHi ? 'बीमा क्लेम विवाद' : 'Insurance Claim'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCategory('fraud')}
+                className={`p-2 rounded-lg font-medium border text-left transition ${
+                  category === 'fraud'
+                    ? 'bg-red-600 text-white border-red-600 shadow'
+                    : 'bg-white text-slate-700 border-red-200'
+                }`}
+              >
+                ⚠️ {isHi ? 'धोखाधड़ी / फर्जीवाड़ा' : 'Fraud / Scam'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={employerContext}
+                onChange={(e) => setEmployerContext(e.target.value)}
+                placeholder={
+                  isHi ? 'दूसरे पक्ष का नाम व साइट स्थान' : 'Other Party Name & Site'
+                }
+                className="w-full bg-white border border-red-200 rounded-lg px-3 py-1.5 text-xs text-slate-800"
+              />
+              <div className="relative">
+                <FileText className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+                <input
+                  type="text"
+                  value={evidenceNote}
+                  onChange={(e) => setEvidenceNote(e.target.value)}
+                  placeholder={
+                    isHi ? 'सबूत/रिफरेंस (UPI ID, फोटो, बिल)' : 'Evidence/Proof (UPI ID, Bill, Photo)'
+                  }
+                  className="w-full bg-white border border-red-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800"
+                />
+              </div>
             </div>
           </div>
         )}
@@ -109,26 +283,70 @@ export const GrievanceModal: React.FC<GrievanceModalProps> = ({ language, onClos
         <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-slate-50">
           {messages.map((m, idx) => (
             <div key={idx} className={`flex ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-              <div className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm shadow-sm ${
-                m.sender === 'user' 
-                  ? 'bg-red-600 text-white rounded-br-none' 
-                  : 'bg-white text-slate-800 border border-slate-200 rounded-bl-none'
-              }`}>
+              <div
+                className={`max-w-[85%] rounded-2xl px-4 py-2.5 text-xs sm:text-sm shadow-sm ${
+                  m.sender === 'user'
+                    ? 'bg-red-600 text-white rounded-br-none'
+                    : 'bg-white text-slate-800 border border-slate-200 rounded-bl-none'
+                }`}
+              >
                 <p>{m.text}</p>
-                <span className={`block text-[10px] mt-1 text-right ${m.sender === 'user' ? 'text-red-200' : 'text-slate-400'}`}>
+                <span
+                  className={`block text-[10px] mt-1 text-right ${
+                    m.sender === 'user' ? 'text-red-200' : 'text-slate-400'
+                  }`}
+                >
                   {m.time}
                 </span>
               </div>
             </div>
           ))}
+
+          {savedComplaints.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-1.5">
+              <div className="text-[11px] font-bold text-slate-700 flex items-center gap-1">
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />
+                {isHi ? 'दर्ज शिकायत व सबूत रिकॉर्ड (Saved Tickets)' : 'Saved Complaint & Evidence Tickets'}
+              </div>
+              {savedComplaints.slice(0, 3).map((c) => (
+                <div key={c.ticketId} className="text-[11px] text-slate-600 border-t border-slate-100 pt-1">
+                  <strong className="text-red-700">#{c.ticketId}</strong> [{c.filerRole}] ({c.category}) —{' '}
+                  {c.details}
+                  {c.evidenceNote ? ` • 📎 ${c.evidenceNote}` : ''}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
-        {/* Legal warning notice */}
-        <div className="bg-amber-50 px-4 py-2 text-[11px] text-amber-900 border-t border-amber-200 flex items-center justify-between">
-          <span>⚖️ {language === 'hi' ? 'नियम और शर्तें: धोखाधड़ी पर 3 साल तक की जेल या कोर्ट कार्रवाई अनिवार्य है।' : 'Legal Notice: Fraud leads to strict 3-year jail & court action.'}</span>
-          <a href="tel:112" className="flex items-center text-red-700 font-bold hover:underline">
-            <PhoneCall className="w-3 h-3 mr-1" /> 112 / 108
-          </a>
+        {/* Helpline & Claim Support Strip */}
+        <div className="bg-amber-50 px-4 py-2 text-[11px] text-amber-900 border-t border-amber-200 flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2 flex-wrap font-bold">
+            <a href="tel:108" className="text-rose-700 hover:underline flex items-center gap-0.5">
+              <PhoneCall className="w-3 h-3" /> 108
+            </a>
+            <a href="tel:112" className="text-rose-700 hover:underline">
+              • 112
+            </a>
+            <a href="tel:14434" className="text-emerald-800 hover:underline">
+              • 14434 (श्रम)
+            </a>
+            <a href="tel:1930" className="text-indigo-800 hover:underline">
+              • 1930 (ठगी/साइबर)
+            </a>
+          </div>
+          {onOpenInsuranceClaim && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenInsuranceClaim();
+              }}
+              className="text-teal-800 font-bold underline flex items-center gap-1"
+            >
+              <HeartPulse className="w-3 h-3" /> {t.insuranceClaimBtn}
+            </button>
+          )}
         </div>
 
         {/* Input Box */}
@@ -137,7 +355,11 @@ export const GrievanceModal: React.FC<GrievanceModalProps> = ({ language, onClos
             type="text"
             value={inputMsg}
             onChange={(e) => setInputMsg(e.target.value)}
-            placeholder={language === 'hi' ? 'अपनी शिकायत विस्तार से लिखें...' : 'Type your complaint details...'}
+            placeholder={
+              isHi
+                ? 'शिकायत, जवाब या विवरण लिखें...'
+                : 'Type complaint, response, or details...'
+            }
             className="flex-1 bg-slate-100 border border-slate-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
           />
           <button

@@ -1,0 +1,99 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // 1. Global Safety Net (Default Deny All Storage Reads, Listings, and Writes)
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedSession() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.phone_number != null
+      );
+    }
+
+    function isAdminStorage() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true && (
+          request.auth.token.email == 'kushkumar001100@gmail.com' ||
+          (
+            firestore.exists(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/admins/$(request.auth.uid)) &&
+            firestore.get(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/admins/$(request.auth.uid)).data.active == true
+          )
+        );
+    }
+
+    function isValidEvidenceContentType() {
+      return request.resource.contentType != null &&
+        request.resource.contentType != 'image/svg+xml' && (
+          request.resource.contentType.matches('image/.*') ||
+          request.resource.contentType.matches('video/.*') ||
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType == 'text/plain'
+        );
+    }
+
+    function disputeExists(disputeId) {
+      return firestore.exists(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/disputes/$(disputeId));
+    }
+
+    function getDisputeData(disputeId) {
+      return firestore.get(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/disputes/$(disputeId)).data;
+    }
+
+    function isDisputePartyStorage(disputeId) {
+      return isVerifiedSession() && disputeExists(disputeId) && (
+        getDisputeData(disputeId).complainantUid == request.auth.uid ||
+        (
+          getDisputeData(disputeId).respondentUid != '' &&
+          getDisputeData(disputeId).respondentUid == request.auth.uid
+        )
+      );
+    }
+
+    function isNotRecusedAdminStorage(disputeId) {
+      return !disputeExists(disputeId) ||
+        !('recusedAdminUid' in getDisputeData(disputeId)) ||
+        getDisputeData(disputeId).recusedAdminUid == '' ||
+        getDisputeData(disputeId).recusedAdminUid != request.auth.uid;
+    }
+
+    // Dispute Evidence Vault (Photo, Video, Document Evidence)
+    // - Bucket listing blocked (anti-scraping / anti-enumeration)
+    // - Read restricted strictly to verified uploader, dispute parties, or non-recused active Admin
+    // - Upload restricted to verified session matching uploaderUid on an existing dispute party or non-recused Admin
+    // - SVG uploads blocked to prevent stored script payloads
+    // - Updates and Deletes strictly blocked (immutable evidence)
+    match /dispute_evidence/{disputeId}/{uploaderUid}/{fileName} {
+      allow list: if false;
+      allow get: if isVerifiedSession() && (
+        request.auth.uid == uploaderUid ||
+        isDisputePartyStorage(disputeId) ||
+        (isAdminStorage() && isNotRecusedAdminStorage(disputeId))
+      );
+      allow create: if isVerifiedSession() &&
+        disputeId.matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+        disputeExists(disputeId) &&
+        uploaderUid == request.auth.uid &&
+        fileName.matches('^[a-zA-Z0-9._\\-]{1,160}$') &&
+        request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 200 * 1024 * 1024 &&
+        isValidEvidenceContentType() && (
+          isDisputePartyStorage(disputeId) ||
+          (isAdminStorage() && isNotRecusedAdminStorage(disputeId))
+        );
+      allow update, delete: if false;
+    }
+
+    // Explicitly block any private KYC document uploads or reads in Storage
+    match /private_kyc/{allFiles=**} {
+      allow read, write: if false;
+    }
+  }
+}

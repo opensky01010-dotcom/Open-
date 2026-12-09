@@ -1,4 +1,5 @@
 import { Language } from '../types';
+import { AGRICULTURE_TASKS } from './agricultureData';
 
 export interface TranslationDict {
   appName: string;
@@ -139,6 +140,19 @@ export interface TranslationDict {
   urgentBadge: string;
   awayLabel: string;
   vacanciesLabel: string;
+  termsShort: string;
+  termsTitle: string;
+  termsAccepted: string;
+  emergencyHelpShort: string;
+  insuranceClaimBtn: string;
+  insuranceAvailableBadge: string;
+  noInsuranceBadge: string;
+  riskLow: string;
+  riskMedium: string;
+  riskHigh: string;
+  workplaceRiskTitle: string;
+  employerIdentityTitle: string;
+  marketplaceDisclaimer: string;
 }
 
 const EN_BASE: TranslationDict = {
@@ -279,6 +293,19 @@ const EN_BASE: TranslationDict = {
   urgentBadge: 'URGENT',
   awayLabel: 'away',
   vacanciesLabel: 'Vacancies',
+  termsShort: 'Terms',
+  termsTitle: 'Terms, Conditions & Legal Safety',
+  termsAccepted: 'Terms & Conditions Accepted',
+  emergencyHelpShort: 'Emergency Help',
+  insuranceClaimBtn: 'Insurance Claim Help',
+  insuranceAvailableBadge: 'Accident Insurance Available',
+  noInsuranceBadge: 'No Accident Insurance',
+  riskLow: 'Low Risk',
+  riskMedium: 'Medium Risk',
+  riskHigh: 'High Risk',
+  workplaceRiskTitle: 'Workplace Location & Risk Details',
+  employerIdentityTitle: 'Job Provider Identity & Contact',
+  marketplaceDisclaimer: 'Live Job is a job marketplace connecting workers and employers. Live Job is NOT the direct employer and does not guarantee uninsured compensation.',
 };
 
 const HI_DICT: TranslationDict = {
@@ -419,6 +446,19 @@ const HI_DICT: TranslationDict = {
   urgentBadge: 'तत्काल',
   awayLabel: 'दूर',
   vacanciesLabel: 'रिक्तियां',
+  termsShort: 'नियम व शर्तें',
+  termsTitle: 'नियम, शर्तें और कानूनी सुरक्षा नीति',
+  termsAccepted: 'नियम और शर्तें स्वीकृत हैं',
+  emergencyHelpShort: 'आपातकालीन मदद',
+  insuranceClaimBtn: 'बीमा क्लेम सहायता',
+  insuranceAvailableBadge: 'दुर्घटना बीमा उपलब्ध',
+  noInsuranceBadge: 'दुर्घटना बीमा उपलब्ध नहीं',
+  riskLow: 'कम जोखिम',
+  riskMedium: 'मध्यम जोखिम',
+  riskHigh: 'अधिक जोखिम',
+  workplaceRiskTitle: 'कार्यस्थल और जोखिम विवरण',
+  employerIdentityTitle: 'काम देने वाले की पहचान व संपर्क',
+  marketplaceDisclaimer: 'लाइव जॉब केवल एक जॉब मार्केटप्लेस प्लेटफ़ॉर्म है। यह स्वयं नियोक्ता नहीं है और बिना वास्तविक बीमा व्यवस्था के मुआवज़े की गारंटी नहीं देता।',
 };
 
 // Helper to create regional dictionaries cleanly overriding key phrases while keeping structural parity
@@ -1567,6 +1607,10 @@ export const getTranslations = (lang: Language): TranslationDict => {
 };
 
 export const getProfessionLabel = (profId: string, lang: Language): string => {
+  const agriTask = AGRICULTURE_TASKS.find((a) => a.id === profId);
+  if (agriTask) {
+    return agriTask.labels[lang] || agriTask.labels.en;
+  }
   const entry = PROFESSION_TRANSLATIONS[profId];
   if (!entry) return profId;
   return entry[lang] || entry.en || profId;
