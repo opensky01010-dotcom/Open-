@@ -5,16 +5,16 @@
     "passes": 16,
     "pending": 0,
     "failures": 0,
-    "start": "2026-12-10T16:31:25.727Z",
-    "end": "2026-12-10T16:31:40.338Z",
-    "duration": 14611
+    "start": "2026-12-10T17:00:07.311Z",
+    "end": "2026-12-10T17:00:22.358Z",
+    "duration": 15047
   },
   "tests": [
     {
       "title": "1A. Normal user & unauthenticated user cannot escalate to Admin or edit Charter",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 1A. Normal user & unauthenticated user cannot escalate to Admin or edit Charter",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 787,
+      "duration": 871,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -23,7 +23,7 @@
       "title": "1B. Normal user cannot forge verified identity badge or read private KYC / private dispute contact",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 1B. Normal user cannot forge verified identity badge or read private KYC / private dispute contact",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 344,
+      "duration": 279,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -32,7 +32,7 @@
       "title": "1C. Valid complainant/respondent can view their dispute, while XSS evidence URLs are rejected",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 1C. Valid complainant/respondent can view their dispute, while XSS evidence URLs are rejected",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 104,
+      "duration": 99,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -41,7 +41,7 @@
       "title": "2A. Normal Admin cannot mint admins, tamper with Charter, or delete any complaint/evidence/audit log",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2A. Normal Admin cannot mint admins, tamper with Charter, or delete any complaint/evidence/audit log",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 174,
+      "duration": 151,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -50,7 +50,7 @@
       "title": "2B. Unverified-email Admin token is blocked from Admin actions",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2B. Unverified-email Admin token is blocked from Admin actions",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 40,
+      "duration": 42,
       "currentRetry": 0,
       "speed": "medium",
       "err": {}
@@ -59,7 +59,7 @@
       "title": "2C. Admin update on dispute without paired atomic admin_actions batch is rejected, while valid atomic verdict passes",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2C. Admin update on dispute without paired atomic admin_actions batch is rejected, while valid atomic verdict passes",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 170,
+      "duration": 204,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -68,7 +68,7 @@
       "title": "2D. COI Recused Admin and Accused Whistleblower Admin are completely locked out",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2D. COI Recused Admin and Accused Whistleblower Admin are completely locked out",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 277,
+      "duration": 269,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -77,7 +77,7 @@
       "title": "3A. Even Lead Admin CANNOT delete or alter closed fraud_reports, verification_requests, or admin_actions",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 3A. Even Lead Admin CANNOT delete or alter closed fraud_reports, verification_requests, or admin_actions",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 191,
+      "duration": 150,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -86,7 +86,7 @@
       "title": "3B. Secondary Lead Admin CANNOT deactivate or demote Bootstrap Recovery Admin, while Lead Admin roster management succeeds",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 3B. Secondary Lead Admin CANNOT deactivate or demote Bootstrap Recovery Admin, while Lead Admin roster management succeeds",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 79,
+      "duration": 102,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -95,7 +95,7 @@
       "title": "4A. Original deciding Admin (admin1) CANNOT uphold or reopen Appeal; DIFFERENT impartial Admin (admin2) SUCCEEDS",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 4A. Original deciding Admin (admin1) CANNOT uphold or reopen Appeal; DIFFERENT impartial Admin (admin2) SUCCEEDS",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 255,
+      "duration": 281,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -104,7 +104,7 @@
       "title": "5A. Storage blocks unauthenticated access, bucket listing, SVG XSS, /private_kyc, and outsider downloads",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 5A. Storage blocks unauthenticated access, bucket listing, SVG XSS, /private_kyc, and outsider downloads",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 722,
+      "duration": 828,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -113,7 +113,7 @@
       "title": "5B. Storage blocks COI-recused Admin from downloading evidence while allowing non-recused Admin",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 5B. Storage blocks COI-recused Admin from downloading evidence while allowing non-recused Admin",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 492,
+      "duration": 504,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -122,7 +122,7 @@
       "title": "6A. Unauthenticated users and Worker role CANNOT post jobs; verified Employer/Contractor succeeds without spoofing badges",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 6A. Unauthenticated users and Worker role CANNOT post jobs; verified Employer/Contractor succeeds without spoofing badges",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 183,
+      "duration": 200,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -131,7 +131,7 @@
       "title": "6B. Only authenticated Job Owner can edit/delete their job; private contacts & ID proofs stay strictly isolated",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 6B. Only authenticated Job Owner can edit/delete their job; private contacts & ID proofs stay strictly isolated",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 356,
+      "duration": 320,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -140,7 +140,7 @@
       "title": "6C. Chat system blocks unauthenticated and non-participant access while enforcing strict message schema",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 6C. Chat system blocks unauthenticated and non-participant access while enforcing strict message schema",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 205,
+      "duration": 216,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -149,7 +149,7 @@
       "title": "7A. Workplace Photos reject unauthenticated reads, worker uploads, SVG/HTML, and non-owner deletes",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 7A. Workplace Photos reject unauthenticated reads, worker uploads, SVG/HTML, and non-owner deletes",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 235,
+      "duration": 306,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -162,7 +162,7 @@
       "title": "1A. Normal user & unauthenticated user cannot escalate to Admin or edit Charter",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 1A. Normal user & unauthenticated user cannot escalate to Admin or edit Charter",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 787,
+      "duration": 871,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -171,7 +171,7 @@
       "title": "1B. Normal user cannot forge verified identity badge or read private KYC / private dispute contact",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 1B. Normal user cannot forge verified identity badge or read private KYC / private dispute contact",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 344,
+      "duration": 279,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -180,7 +180,7 @@
       "title": "1C. Valid complainant/respondent can view their dispute, while XSS evidence URLs are rejected",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 1C. Valid complainant/respondent can view their dispute, while XSS evidence URLs are rejected",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 104,
+      "duration": 99,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -189,7 +189,7 @@
       "title": "2A. Normal Admin cannot mint admins, tamper with Charter, or delete any complaint/evidence/audit log",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2A. Normal Admin cannot mint admins, tamper with Charter, or delete any complaint/evidence/audit log",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 174,
+      "duration": 151,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -198,7 +198,7 @@
       "title": "2B. Unverified-email Admin token is blocked from Admin actions",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2B. Unverified-email Admin token is blocked from Admin actions",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 40,
+      "duration": 42,
       "currentRetry": 0,
       "speed": "medium",
       "err": {}
@@ -207,7 +207,7 @@
       "title": "2C. Admin update on dispute without paired atomic admin_actions batch is rejected, while valid atomic verdict passes",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2C. Admin update on dispute without paired atomic admin_actions batch is rejected, while valid atomic verdict passes",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 170,
+      "duration": 204,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -216,7 +216,7 @@
       "title": "2D. COI Recused Admin and Accused Whistleblower Admin are completely locked out",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 2D. COI Recused Admin and Accused Whistleblower Admin are completely locked out",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 277,
+      "duration": 269,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -225,7 +225,7 @@
       "title": "3A. Even Lead Admin CANNOT delete or alter closed fraud_reports, verification_requests, or admin_actions",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 3A. Even Lead Admin CANNOT delete or alter closed fraud_reports, verification_requests, or admin_actions",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 191,
+      "duration": 150,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -234,7 +234,7 @@
       "title": "3B. Secondary Lead Admin CANNOT deactivate or demote Bootstrap Recovery Admin, while Lead Admin roster management succeeds",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 3B. Secondary Lead Admin CANNOT deactivate or demote Bootstrap Recovery Admin, while Lead Admin roster management succeeds",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 79,
+      "duration": 102,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -243,7 +243,7 @@
       "title": "4A. Original deciding Admin (admin1) CANNOT uphold or reopen Appeal; DIFFERENT impartial Admin (admin2) SUCCEEDS",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 4A. Original deciding Admin (admin1) CANNOT uphold or reopen Appeal; DIFFERENT impartial Admin (admin2) SUCCEEDS",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 255,
+      "duration": 281,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -252,7 +252,7 @@
       "title": "5A. Storage blocks unauthenticated access, bucket listing, SVG XSS, /private_kyc, and outsider downloads",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 5A. Storage blocks unauthenticated access, bucket listing, SVG XSS, /private_kyc, and outsider downloads",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 722,
+      "duration": 828,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -261,7 +261,7 @@
       "title": "5B. Storage blocks COI-recused Admin from downloading evidence while allowing non-recused Admin",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 5B. Storage blocks COI-recused Admin from downloading evidence while allowing non-recused Admin",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 492,
+      "duration": 504,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -270,7 +270,7 @@
       "title": "6A. Unauthenticated users and Worker role CANNOT post jobs; verified Employer/Contractor succeeds without spoofing badges",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 6A. Unauthenticated users and Worker role CANNOT post jobs; verified Employer/Contractor succeeds without spoofing badges",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 183,
+      "duration": 200,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -279,7 +279,7 @@
       "title": "6B. Only authenticated Job Owner can edit/delete their job; private contacts & ID proofs stay strictly isolated",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 6B. Only authenticated Job Owner can edit/delete their job; private contacts & ID proofs stay strictly isolated",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 356,
+      "duration": 320,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -288,7 +288,7 @@
       "title": "6C. Chat system blocks unauthenticated and non-participant access while enforcing strict message schema",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 6C. Chat system blocks unauthenticated and non-participant access while enforcing strict message schema",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 205,
+      "duration": 216,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}
@@ -297,7 +297,7 @@
       "title": "7A. Workplace Photos reject unauthenticated reads, worker uploads, SVG/HTML, and non-owner deletes",
       "fullTitle": "Live Job App — Firebase Auth, Firestore & Storage Penetration Test Suite 7A. Workplace Photos reject unauthenticated reads, worker uploads, SVG/HTML, and non-owner deletes",
       "file": "/app/applet/tests/security.emulator.test.mjs",
-      "duration": 235,
+      "duration": 306,
       "currentRetry": 0,
       "speed": "slow",
       "err": {}

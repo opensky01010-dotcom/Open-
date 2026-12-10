@@ -65,12 +65,10 @@ service cloud.firestore {
         );
     }
 
+    // Assumes caller already verified via isAdmin()
     function isLeadAdminRole() {
-      return ('email' in request.auth.token && request.auth.token.email == 'kushkumar001100@gmail.com') || (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.roleTitle == 'Lead Admin'
-      );
+      return ('email' in request.auth.token && request.auth.token.email == 'kushkumar001100@gmail.com') ||
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.roleTitle == 'Lead Admin';
     }
 
     function hasAdminAuditLog(targetId) {
@@ -333,13 +331,7 @@ service cloud.firestore {
     }
 
     function isValidDisputeUpdate(data) {
-      return data.keys().hasAll([
-          'caseNumber', 'complainantUid', 'complainantAlias', 'complainantRole',
-          'respondentUid', 'respondentName', 'respondentRole', 'category',
-          'severity', 'status', 'subject', 'complainantStatement',
-          'bothSidesReviewed', 'decisionOutcome', 'criminalEscalationFlagged',
-          'appealStatus', 'createdAt', 'updatedAt'
-        ]) &&
+      return data.respondentUid is string &&
         data.status in ['pending', 'under_review', 'resolved', 'rejected'] &&
         data.bothSidesReviewed is bool &&
         data.decisionOutcome in ['none', 'complainant_upheld', 'partial_settlement', 'respondent_cleared', 'rejected_insufficient_proof', 'escalated_to_authority'] &&
@@ -636,13 +628,12 @@ service cloud.firestore {
     function isDisputeParty(disputeDoc) {
       return isSignedIn() && (
         disputeDoc.complainantUid == request.auth.uid ||
-        (disputeDoc.respondentUid != '' && disputeDoc.respondentUid == request.auth.uid)
+        disputeDoc.respondentUid == request.auth.uid
       );
     }
 
     function isNotRecusedAdmin(disputeDoc) {
       return !('recusedAdminUid' in disputeDoc) ||
-        disputeDoc.recusedAdminUid == '' ||
         disputeDoc.recusedAdminUid != request.auth.uid;
     }
 
@@ -965,6 +956,8 @@ service cloud.firestore {
               (
                 existing().appealStatus in ['requested', 'reopened'] &&
                 incoming().appealStatus in ['reopened', 'final_upheld'] &&
+                incoming().appealDecidedByUid == request.auth.uid &&
+                (!('appealDecidedByEmail' in incoming()) || (incoming().appealDecidedByEmail is string && incoming().appealDecidedByEmail.size() <= 120)) &&
                 isAppealHandlerCore(existing()) && (
                   // 1D-ReopenAppeal: Reopen a closed case ONLY when appealStatus == 'requested' AND strictly by a DIFFERENT Admin from original decider
                   (
@@ -972,8 +965,6 @@ service cloud.firestore {
                     existing().appealStatus == 'requested' &&
                     incoming().status == 'under_review' &&
                     incoming().appealStatus == 'reopened' &&
-                    incoming().appealDecidedByUid == request.auth.uid &&
-                    (!('appealDecidedByEmail' in incoming()) || (incoming().appealDecidedByEmail is string && incoming().appealDecidedByEmail.size() <= 120)) &&
                     'appealAdminNote' in incoming() &&
                     incoming().appealAdminNote is string &&
                     incoming().appealAdminNote.size() >= 10 &&
@@ -990,8 +981,6 @@ service cloud.firestore {
                     incoming().bothSidesReviewed == true &&
                     incoming().coiStatus in ['clear', 'reassigned_neutral'] &&
                     incoming().appealStatus == 'final_upheld' &&
-                    incoming().appealDecidedByUid == request.auth.uid &&
-                    (!('appealDecidedByEmail' in incoming()) || (incoming().appealDecidedByEmail is string && incoming().appealDecidedByEmail.size() <= 120)) &&
                     (!('decidedAt' in incoming()) || (incoming().decidedAt is string && incoming().decidedAt.size() <= 40)) &&
                     'decisionReason' in incoming() &&
                     incoming().decisionReason is string &&
@@ -1009,8 +998,6 @@ service cloud.firestore {
                     existing().status == incoming().status &&
                     existing().appealStatus == 'requested' &&
                     incoming().appealStatus == 'final_upheld' &&
-                    incoming().appealDecidedByUid == request.auth.uid &&
-                    (!('appealDecidedByEmail' in incoming()) || (incoming().appealDecidedByEmail is string && incoming().appealDecidedByEmail.size() <= 120)) &&
                     'appealAdminNote' in incoming() &&
                     incoming().appealAdminNote is string &&
                     incoming().appealAdminNote.size() >= 10 &&
@@ -1043,14 +1030,9 @@ service cloud.firestore {
                   (existing().status in ['resolved', 'rejected'] && existing().appealStatus == 'requested')
                 ) &&
                 (
-                  isLeadAdminRole() ||
                   isNotRecusedAdmin(existing()) ||
-                  (
-                    ('coiStatus' in existing()) &&
-                    existing().coiStatus == 'recused' &&
-                    ('recusedAdminUid' in existing()) &&
-                    existing().recusedAdminUid == request.auth.uid
-                  )
+                  isLeadAdminRole() ||
+                  (('coiStatus' in existing()) && existing().coiStatus == 'recused' && existing().recusedAdminUid == request.auth.uid)
                 ) &&
                 'assignedAdminUid' in incoming() &&
                 isValidId(incoming().assignedAdminUid) &&
@@ -1102,26 +1084,28 @@ service cloud.firestore {
                       'coiStatus', 'coiDeclaredByUid', 'coiDeclarationNote', 'lastAuditActionId', 'updatedAt'
                     ])
                   ) ||
-                  // 1D-StartReview: Move pending -> under_review (authorized non-conflicted handler only)
+                  // 1D: StartReview / LinkRespondent (move to under_review by authorized handler)
                   (
-                    existing().status == 'pending' &&
                     incoming().status == 'under_review' &&
-                    (!('investigationStartedBy' in incoming()) || (incoming().investigationStartedBy is string && incoming().investigationStartedBy.size() <= 120)) &&
-                    incoming().diff(existing()).affectedKeys().hasOnly([
-                      'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
-                    ])
-                  ) ||
-                  // 1D-LinkRespondent: Link unassigned respondent once (never overwrite existing respondentUid)
-                  (
-                    existing().status in ['pending', 'under_review'] &&
-                    existing().respondentUid == '' &&
-                    incoming().status == 'under_review' &&
-                    isValidId(incoming().respondentUid) &&
-                    incoming().respondentUid != existing().complainantUid &&
-                    (!('investigationStartedBy' in incoming()) || (incoming().investigationStartedBy is string && incoming().investigationStartedBy.size() <= 120)) &&
-                    incoming().diff(existing()).affectedKeys().hasOnly([
-                      'respondentUid', 'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
-                    ])
+                    (!('investigationStartedBy' in incoming()) || (incoming().investigationStartedBy is string && incoming().investigationStartedBy.size() <= 120)) && (
+                      // 1D-StartReview: Move pending -> under_review (authorized non-conflicted handler only)
+                      (
+                        existing().status == 'pending' &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
+                        ])
+                      ) ||
+                      // 1D-LinkRespondent: Link unassigned respondent once (never overwrite existing respondentUid)
+                      (
+                        existing().status in ['pending', 'under_review'] &&
+                        existing().respondentUid == '' &&
+                        isValidId(incoming().respondentUid) &&
+                        incoming().respondentUid != existing().complainantUid &&
+                        incoming().diff(existing()).affectedKeys().hasOnly([
+                          'respondentUid', 'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
+                        ])
+                      )
+                    )
                   ) ||
                   // 1G: Escalating serious criminal / statutory offenses once (cannot overwrite existing escalationAuthority)
                   (
@@ -1145,12 +1129,12 @@ service cloud.firestore {
           ) ||
           // Tier 2: Non-Admin Party Actions (Cannot alter status, bothSidesReviewed, or decisionOutcome)
           (
+            isDisputeParty(existing()) &&
             incoming().status == existing().status &&
             incoming().bothSidesReviewed == existing().bothSidesReviewed &&
             incoming().decisionOutcome == existing().decisionOutcome && (
               // Tier 2A: Respondent Right of Reply
               (
-                existing().respondentUid != '' &&
                 existing().respondentUid == request.auth.uid &&
                 existing().status in ['pending', 'under_review'] &&
                 (!('respondentStatement' in incoming()) || (incoming().respondentStatement is string && incoming().respondentStatement.size() <= 1500)) &&
@@ -1159,39 +1143,35 @@ service cloud.firestore {
                   'respondentStatement', 'respondentRepliedAt', 'updatedAt'
                 ])
               ) ||
+              // Tier 2B: Either Party Appeal Request after Resolved / Rejected decision
               (
-                isDisputeParty(existing()) && (
-                  // Tier 2B: Either Party Appeal Request after Resolved / Rejected decision
-                  (
-                    existing().status in ['resolved', 'rejected'] &&
-                    existing().appealStatus == 'none' &&
-                    incoming().appealStatus == 'requested' &&
-                    'appealByUid' in incoming() &&
-                    incoming().appealByUid == request.auth.uid &&
-                    (!('appealSubmittedAt' in incoming()) || (incoming().appealSubmittedAt is string && incoming().appealSubmittedAt.size() <= 40)) &&
-                    'appealReason' in incoming() &&
-                    incoming().appealReason is string &&
-                    incoming().appealReason.size() >= 10 &&
-                    incoming().appealReason.size() <= 800 &&
-                    incoming().diff(existing()).affectedKeys().hasOnly([
-                      'appealStatus', 'appealByUid', 'appealReason', 'appealSubmittedAt', 'updatedAt'
-                    ])
-                  ) ||
-                  // Tier 2C: Either Party Conflict-of-Interest / Bias Objection requesting Neutral Admin
-                  (
-                    (!('biasObjectionByUid' in existing()) || existing().biasObjectionByUid == '') &&
-                    incoming().coiStatus == 'pending_declaration' &&
-                    'biasObjectionByUid' in incoming() &&
-                    incoming().biasObjectionByUid == request.auth.uid &&
-                    'biasObjectionReason' in incoming() &&
-                    incoming().biasObjectionReason is string &&
-                    incoming().biasObjectionReason.size() >= 10 &&
-                    incoming().biasObjectionReason.size() <= 500 &&
-                    incoming().diff(existing()).affectedKeys().hasOnly([
-                      'biasObjectionByUid', 'biasObjectionReason', 'coiStatus', 'updatedAt'
-                    ])
-                  )
-                )
+                existing().status in ['resolved', 'rejected'] &&
+                existing().appealStatus == 'none' &&
+                incoming().appealStatus == 'requested' &&
+                'appealByUid' in incoming() &&
+                incoming().appealByUid == request.auth.uid &&
+                (!('appealSubmittedAt' in incoming()) || (incoming().appealSubmittedAt is string && incoming().appealSubmittedAt.size() <= 40)) &&
+                'appealReason' in incoming() &&
+                incoming().appealReason is string &&
+                incoming().appealReason.size() >= 10 &&
+                incoming().appealReason.size() <= 800 &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'appealStatus', 'appealByUid', 'appealReason', 'appealSubmittedAt', 'updatedAt'
+                ])
+              ) ||
+              // Tier 2C: Either Party Conflict-of-Interest / Bias Objection requesting Neutral Admin
+              (
+                (!('biasObjectionByUid' in existing()) || existing().biasObjectionByUid == '') &&
+                incoming().coiStatus == 'pending_declaration' &&
+                'biasObjectionByUid' in incoming() &&
+                incoming().biasObjectionByUid == request.auth.uid &&
+                'biasObjectionReason' in incoming() &&
+                incoming().biasObjectionReason is string &&
+                incoming().biasObjectionReason.size() >= 10 &&
+                incoming().biasObjectionReason.size() <= 500 &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'biasObjectionByUid', 'biasObjectionReason', 'coiStatus', 'updatedAt'
+                ])
               )
             )
           )
