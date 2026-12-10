@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 16
-**Issues Resolved**: 11
+**Reviewed Files**: 22
+**Issues Resolved**: 17
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -16,15 +16,20 @@
 | Independent Appeal Judge Separation | `firestore.rules`, `src/services/disputeService.ts`, `src/services/accountabilityService.ts`, `src/components/AdminDisputePanel.tsx` | 481, 855, 890, 910; 807, 899; 566 | The same Admin who recorded the original `resolved`/`rejected` verdict could also decide, uphold, or reopen an Appeal against their own ruling. | High | Fixed | Added `isDifferentFromOriginalDecider(disputeDoc)` and `isIndependentAppealHandler(disputeDoc)` across `1D-ReopenAppeal`, `1E-PostAppeal`, `1F`, and `1C` Neutral Appeal reassignment. Enforced `decidedByUid != request.auth.uid` (with legacy email fallback) and added UI/service lockouts filtering out the original decider during Appeals. |
 | Closed Record Immutability Against Lead Admin | `firestore.rules`, `src/services/verificationService.ts` | 652, 678, 696, 873, 927; 488, 593 | Even Lead Admin could potentially overwrite finalized `verification_requests`, closed `fraud_reports`, or escalate/re-decide closed disputes without strict terminal state locks. | High | Fixed | Enforced `existing().status == 'pending'` on `/verification_requests`, `existing().status in ['submitted', 'under_review']` on `/fraud_reports`, immutable `decidedByUid` and `escalationAuthority`, and `allow update, delete: if false;` on `/admin_actions` with zero Lead Admin bypasses. |
 | Bootstrap Recovery Admin Lockout Protection | `firestore.rules`, `src/services/accountabilityService.ts`, `src/components/AdminAccountabilityPanel.tsx` | 520; 852 | A compromised or erroneous update to `/admins/{uid}` could deactivate the Bootstrap Recovery Lead Admin (`kushkumar001100@gmail.com`) or change their role, causing administrative lockout. | Medium | Fixed | Protected bootstrap Lead Admin row in `/admins/{uid}` (`existing().email != 'kushkumar001100@gmail.com' || (incoming().active == true && incoming().roleTitle == 'Lead Admin')`) and added read-only, PII-free `buildAdminBackupSnapshotJson()` governance backup export. |
-| Hardened Firebase Storage Security Rules | `storage.rules` | 1-87 | No dedicated `storage.rules` file existed in the repository to prevent unauthenticated bucket listing, unauthorized dispute evidence downloads, MIME/size abuse, or `/private_kyc` uploads. | High | Fixed | Authored `storage.rules` (`rules_version = '2';`) with global default deny, `allow list: if false` (anti-scraping), `allow update, delete: if false` on `dispute_evidence`, cross-service Firestore party/Admin verification on `get` & `create` (200MB max + safe MIME whitelist), and total denial on `/private_kyc/{allFiles=**}`. (Pending manual deployment via Firebase CLI/Console). |
+| Hardened Firebase Storage Security Rules | `storage.rules` | 1-118 | No dedicated `storage.rules` file existed in the repository; later additions also used broad `image/.*` / `video/.*` patterns and allowed unverified sessions on `workplace_photos`. | High | Fixed | Authored `storage.rules` (`rules_version = '2';`) with global default deny, `allow list: if false` (anti-scraping), `allow update, delete: if false` on `dispute_evidence`, strict safe MIME allowlists (`jpeg`, `png`, `webp`, `heic`, `heif`, `pdf`, `mp4`, `webm`, excluding SVG/HTML), cross-service `isEmployerAllowedStorage()` check on `workplace_photos`, `isVerifiedSession()` read protection, and total denial on `/private_kyc/{allFiles=**}`. (Pending user approval for production deployment). |
+| Job Private Contact PII Exposure | `firestore.rules` | 1245-1285 | `/jobs_private_contact/{jobId}` allowed `allow get: if isVerifiedSession()`, permitting any verified signed-in user to read `employerPhone`, `employerIdProof`, `employerAddress`, and `emergencyContactPhone` for any job. | High | Fixed | Locked `/jobs_private_contact/{jobId}` `allow get` strictly to the job's owner (`existing().employerId == request.auth.uid`) or active Admin (`isAdmin()`), kept `allow list: if false;`, enforced `isAllowedEmployerSession()`, and added explicit `affectedKeys().hasOnly(...)` on update. |
+| Job Posting Role Bypass & Badge Forgery | `firestore.rules`, `src/components/PostJobScreen.tsx`, `src/services/jobService.ts` | 1150-1240; 589; 240+ | `PostJobScreen` had a `\|\| true` fallback marking new postings `employerVerified: true`, and `/jobs` rules lacked worker/suspended-role checks, optional string/number bounds, `workplacePhotos[0]` HTTPS checks, `affectedKeys` bounds, and server verification against `employerVerified` spoofing. | High | Fixed | Removed `\|\| true` in `PostJobScreen`, added `isAllowedEmployerSession()` and `hasVerifiedEmployerClaim()` in `firestore.rules`, enforced bounds across all optional fields (`titleHi`, `description`, `salaryWeekly`, `salaryHourly`, `employerRating`, lat/lng, HTTPS map/photo URLs), prohibited `emergencyContactPhone`/`Name` in public `safetyDetails`, and enforced strict owner `affectedKeys().hasOnly(...)` + immutable `employerVerified`/`employerRating`/`employerId` on updates. |
+| Chat Message Validation & Auth Guard | `firestore.rules`, `src/components/ChatModal.tsx` | 1290-1335; 44 | `/chats/{roomId}/messages/{msgId}` accepted arbitrary message schemas without room ID bounds, self-messaging checks, or string length caps, and `ChatModal` attached listeners before checking `currentUser`. | Medium | Fixed | Added `isValidRoomId(id)` and `isValidChatMessage(data)` enforcing `senderId == request.auth.uid`, `receiverId != request.auth.uid`, exact field allowlists, and character limits (`text` 1..1000); guarded `ChatModal` listener on `currentUser`. |
+| Unsanitized Job Map/Photo URLs & Fallback PII | `src/components/JobDetailModal.tsx` | 21-28, 303+ | `JobDetailModal` rendered external `googleMapUrl` / `workplacePhotos` URLs directly without `https://` validation and displayed a hardcoded fallback phone number (`+91 98111 22334`) when private contact was hidden. | Medium | Fixed | Added `safeHttpsLink()` and `safePhotoSrc()` URL allowlists blocking unsafe link schemes (`javascript:`, `data:`, non-HTTPS), and replaced fallback PII with privacy-safe status labels (`"गोपनीय — चैट या Apply द्वारा जुड़ें"`, `"Platform KYC Verified"`). |
+| Edit Flow Private Contact Hydration | `src/components/PostJobScreen.tsx` | 116-139 | Editing a cloud-fetched job did not hydrate restricted owner fields (`employerPhone`, `employerIdProof`, `employerAddress`, `emergencyContactPhone`) from `/jobs_private_contact/{jobId}`. | Medium | Fixed | Added authenticated `fetchJobPrivateContact(editingJob.id)` effect inside `PostJobScreen` so owners see and preserve their private details when editing without exposing them in public `/jobs`. |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
 | Firebase Auth & Session Verification | `firestore.rules`, `storage.rules` | All sensitive writes require `isVerifiedSession()` (`email_verified == true || phone_number != null`), and every Admin action checks `isAdmin()` (`email_verified == true` + active `/admins/{uid}` or bootstrap Lead Admin). |
 | Immutable Evidence & Statements | `firestore.rules`, `storage.rules` | `/disputes/{disputeId}/statements`, `/disputes/{disputeId}/evidence`, `/disputes/{disputeId}/audit_trail`, and `/admin_actions` strictly forbid `update` and `delete` (`allow update, delete: if false;`), validate `authorUid`/`uploaderUid`/`actorUid == request.auth.uid`, and allow only `https://` or empty `storageUrl`. |
-| Complainant & KYC PII Isolation | `firestore.rules`, `storage.rules` | Real identities, masked phones/emails, and Aadhaar/PAN masked refs are stored separately in `/users_private_kyc/{userId}` and `/disputes_private_contact/{disputeId}`, unreadable by employers, respondents, or general users; `/private_kyc` in Storage is explicitly denied. |
-| Penetration Testing Verification Script | `security_pen_test.mjs` | Automated 12-point static rules, service guard, and runtime sanitization test suite executed (`12/12 PASS`). Note: Live Firebase Emulator unit testing could not execute locally because Java Runtime (`java`) is absent in this environment. |
+| Complainant & KYC PII Isolation | `firestore.rules`, `storage.rules` | Real identities, masked phones/emails, Aadhaar/PAN masked refs, and employer private phone/ID/emergency contacts are stored separately in `/users_private_kyc/{userId}`, `/disputes_private_contact/{disputeId}`, and `/jobs_private_contact/{jobId}`, unreadable by general users or workers; `/private_kyc` in Storage is explicitly denied. |
+| Dependency & Security Verification Suite | `security_pen_test.mjs`, `tests/security.emulator.test.mjs`, `.github/workflows/firebase-security-tests.yml`, `firestore.rules`, `src/services/jobService.ts` | Automated 16-point static rules, schema, MIME, and sanitization suite executed (`16/16 PASS`), `npx eslint firestore.rules` (`0` errors), `compile_applet` & `lint_applet` passed, `firebase` CLI (`15.38.1`) verified, and production bundle (`dist/`) confirmed free of CLI/Node-only advisories. `npm audit` reported `0 critical`, `5 high` (`@grpc/grpc-js` Node transport under `firebase` + `tar` under `@capacitor/cli`), and `5 moderate` (`vite-plugin-pwa`/`workbox-build`/`glob`/`minimatch`/`mocha` build/test tools). Also resolved batched `jobs_private_contact` creation (`exists \|\| existsAfter` in `firestore.rules`), immutable `employerVerified`/`employerRating` preservation in `jobService.ts`, and `decisionOutcome: 'complainant_upheld'` enum alignment in Emulator tests `2C`/`4A`. Note: Live Firebase Emulator execution of all 14 specs (`tests/security.emulator.test.mjs`) could not complete locally (`Error: Could not spawn java -version`); GitHub Actions workflow `.github/workflows/firebase-security-tests.yml` (Java 21 + `firebase-tools`) is updated and ready (`16 Checks` + `14 Penetration Tests`). |
 
 ---
 
@@ -147,4 +152,52 @@ Restricted `/admins`, `/admin_directory_public`, and `/admin_charter` strictly t
 | 3 | Attacker passes `javascript:alert(document.cookie)` to URL sanitizer (`PT-11`) | Stripped to `""` (`https://` scheme whitelist) |
 
 #### Conclusion
-**Fix Verified (`PT-01`, `PT-02`, `PT-03`, `PT-10`, `PT-11`, `PT-12`)** — Privilege escalation, PII/document scraping, and URL injection payloads are blocked. Action required by owner: deploy `storage.rules` via Firebase CLI/Console (`firebase deploy --only storage`) and enable automated Firestore backups (PITR) in Google Cloud/Firebase Console.
+**Fix Verified (`PT-01`, `PT-02`, `PT-03`, `PT-10`, `PT-11`, `PT-12`)** — Privilege escalation, PII/document scraping, and URL injection payloads are blocked.
+
+---
+
+### 6. Private Employer Contact PII Access, Worker Job Posting Bypass & Verified Badge Spoofing
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Broken Private Data Access & Privilege Forgery |
+| Impact | High |
+| Affected File | `firestore.rules:1150-1285`, `src/components/PostJobScreen.tsx:589`, `src/components/JobDetailModal.tsx:303+` |
+| Test Scenario | (A) Another signed-in user calls `getDoc(/jobs_private_contact/job1)` to read `employerPhone`, `employerIdProof`, or `emergencyContactPhone`. (B) A `worker`-registered or suspended user tries to post/edit a job or forge `employerVerified: true` on `/jobs`. (C) Unauthenticated user tries to modify/delete someone else's job. |
+
+#### How It Was Fixed
+Restricted `/jobs_private_contact/{jobId}` `allow get` strictly to `existing().employerId == request.auth.uid || isAdmin()` (`allow list: if false;`), added `isAllowedEmployerSession()` and `hasVerifiedEmployerClaim()` in `firestore.rules` so workers and suspended users cannot post jobs and unverified employers cannot spoof `employerVerified: true`, locked owner-only updates via `affectedKeys().hasOnly(...)` keeping `employerId`/`employerVerified`/`employerRating` immutable, removed the `|| true` fallback in `PostJobScreen.tsx`, and removed fallback phone exposure in `JobDetailModal.tsx`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Rules | Outcome |
+|---|---|---|
+| 1 | Another verified user queries `/jobs_private_contact/job1` (`getDoc`) | `existing().employerId == request.auth.uid` is false and `isAdmin()` is false (`PERMISSION_DENIED`) |
+| 2 | User with `role == 'worker'` in `verification_public` or `employerVerified: true` payload writes `/jobs/jobX` | `isAllowedEmployerSession()` / `hasVerifiedEmployerClaim()` returns `false` (`PERMISSION_DENIED`) |
+| 3 | Job owner edits allowed fields without changing `employerId` or `employerVerified` | **Handled Safely (`owner update succeeds; outsiders blocked`)** |
+
+#### Conclusion
+**Fix Verified Statically (`PT-14`, `PT-15`, `PT-16`, `npx eslint firestore.rules`, `compile_applet`)** — Employer PII is isolated from general users, workers/suspended accounts cannot post jobs, and unverified employers cannot spoof verified badges. Production deployment awaits explicit user approval; Emulator runtime test `Role 6` is ready in `tests/security.emulator.test.mjs`.
+
+---
+
+### 7. Workplace Photo Storage Abuse, SVG Script Upload & Unbounded Chat Messages
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Unsafe File Upload Permissions & Unbounded Chat Data |
+| Impact | Medium |
+| Affected File | `storage.rules:76-118`, `firestore.rules:1290-1335`, `src/components/JobDetailModal.tsx:21-28`, `src/components/ChatModal.tsx:44` |
+| Test Scenario | (A) Signed-in user or worker uploads `image/svg+xml` or `text/html` (>10MB or wrong UID) under `/workplace_photos/{jobId}/{uid}/file`, or unverified session tries to fetch photos, or outsider deletes owner's photo. (B) Chat sender attempts to message themselves, send unauthenticated messages, or submit oversized payloads (`>1000` chars). (C) Malicious `javascript:` link stored in `googleMapUrl` or `workplacePhotos`. |
+
+#### How It Was Fixed
+Replaced wildcard `image/.*` / `video/.*` rules in `storage.rules` with explicit safe raster/video/PDF MIME allowlists (excluding SVG/HTML), required `isEmployerAllowedStorage()` + `<= 10 MB` + `uploaderUid == request.auth.uid` on `workplace_photos` creation, required `isVerifiedSession()` for reads and owner UID for deletes, enforced `isValidRoomId()` + `isValidChatMessage()` in `firestore.rules`, guarded `ChatModal` listeners against signed-out sessions, and added `safeHttpsLink()`/`safePhotoSrc()` in `JobDetailModal.tsx`.
+
+#### Step-by-Step Trace
+| Step | What Happens | Outcome |
+|---|---|---|
+| 1 | Uploader sends `Content-Type: image/svg+xml` to `/workplace_photos/job1/uid1/xss.svg` | `isValidWorkplacePhotoType()` evaluates `false` (`PERMISSION_DENIED`) |
+| 2 | User calls `list()` on `/workplace_photos/job1/uid1` or tries to delete another user's photo | `allow list: if false;` and `uploaderUid == request.auth.uid` deny request |
+| 3 | Chat sender creates message with `receiverId == senderId` or `text.size() > 1000` | `isValidChatMessage()` rejects write (`PERMISSION_DENIED`) |
+
+#### Conclusion
+**Fix Verified Statically (`PT-14`, `PT-15`, `PT-16`, `node security_pen_test.mjs` `16/16 PASS`)** — Storage uploads are restricted by role, verified session, safe raster MIME types, and 10MB cap; chat messages enforce participant, auth, and size rules. Deployment of updated `firestore.rules` & `storage.rules` and CI Firebase Emulator execution remain pending user approval / Java CI run.

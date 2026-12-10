@@ -11,6 +11,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 192 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -445,6 +449,157 @@ service cloud.firestore {
         data.prohibitionsList is list && data.prohibitionsList.size() >= 1 && data.prohibitionsList.size() <= 15 && data.prohibitionsList[0] is string &&
         data.responsibilitiesList is list && data.responsibilitiesList.size() >= 1 && data.responsibilitiesList.size() <= 15 && data.responsibilitiesList[0] is string &&
         data.escalationPolicy is string && data.escalationPolicy.size() >= 10 && data.escalationPolicy.size() <= 1000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['roomId', 'senderId', 'receiverId', 'text', 'createdAt']) &&
+        data.keys().hasOnly([
+          'roomId', 'senderId', 'senderName', 'receiverId', 'jobTitle', 'text', 'createdAt'
+        ]) &&
+        isValidRoomId(data.roomId) &&
+        isValidId(data.senderId) &&
+        data.senderId == request.auth.uid &&
+        isValidId(data.receiverId) &&
+        data.receiverId != request.auth.uid &&
+        (!('senderName' in data) || (data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100)) &&
+        (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 120)) &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidJobPosting(data) {
+      return data.keys().hasAll([
+          'jobId', 'employerId', 'employerName', 'employerRole',
+          'status', 'title', 'profession', 'salaryDaily', 'salaryMonthly',
+          'vacancies', 'filledVacancies', 'location', 'perks', 'urgent',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'jobId', 'employerId', 'employerName', 'employerRole',
+          'employerVerified', 'employerRating', 'status', 'category',
+          'title', 'titleHi', 'profession', 'skillType',
+          'salaryDaily', 'salaryWeekly', 'salaryMonthly', 'salaryHourly',
+          'vacancies', 'filledVacancies', 'workingHours', 'weeklyHoliday',
+          'overtimeRate', 'paymentSchedule', 'requiredSkills', 'facilityConditions',
+          'workDate', 'cropOrFarmInfo', 'description', 'descriptionHi',
+          'interviewDetails', 'interviewDetailsHi', 'urgent', 'sourceLanguage',
+          'workplaceRiskLevel', 'workplaceRiskNotes', 'safetyGearProvided',
+          'accidentInsuranceAvailable', 'insurancePolicyDetails',
+          'location', 'workplaceAddress', 'workplacePhotos', 'perks',
+          'facilities', 'paymentDetails', 'safetyDetails', 'labourBenefits',
+          'genderFacilities', 'employerVerification', 'lastAuditActionId',
+          'createdAtDate', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.jobId) &&
+        isValidId(data.employerId) &&
+        data.employerName is string && data.employerName.size() >= 2 && data.employerName.size() <= 120 &&
+        data.employerRole in ['homeowner', 'contractor', 'company', 'farmer', 'government_contractor'] &&
+        (!('employerVerified' in data) || data.employerVerified is bool) &&
+        (!('employerRating' in data) || (data.employerRating is number && data.employerRating >= 0 && data.employerRating <= 5)) &&
+        data.status in ['open', 'closed', 'removed'] &&
+        (!('category' in data) || data.category in ['general', 'agriculture']) &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() <= 140)) &&
+        data.profession is string && data.profession.size() >= 2 && data.profession.size() <= 64 &&
+        (!('skillType' in data) || data.skillType in ['skilled', 'unskilled', 'semi-skilled']) &&
+        data.salaryDaily is number && data.salaryDaily >= 0 && data.salaryDaily <= 1000000 &&
+        data.salaryMonthly is number && data.salaryMonthly >= 0 && data.salaryMonthly <= 10000000 &&
+        (!('salaryWeekly' in data) || (data.salaryWeekly is number && data.salaryWeekly >= 0 && data.salaryWeekly <= 5000000)) &&
+        (!('salaryHourly' in data) || (data.salaryHourly is number && data.salaryHourly >= 0 && data.salaryHourly <= 100000)) &&
+        data.vacancies is number && data.vacancies >= 1 && data.vacancies <= 10000 &&
+        data.filledVacancies is number && data.filledVacancies >= 0 && data.filledVacancies <= data.vacancies &&
+        (!('workingHours' in data) || (data.workingHours is string && data.workingHours.size() <= 80)) &&
+        (!('weeklyHoliday' in data) || (data.weeklyHoliday is string && data.weeklyHoliday.size() <= 60)) &&
+        (!('overtimeRate' in data) || (data.overtimeRate is string && data.overtimeRate.size() <= 80)) &&
+        (!('paymentSchedule' in data) || (data.paymentSchedule is string && data.paymentSchedule.size() <= 160)) &&
+        (!('requiredSkills' in data) || (data.requiredSkills is string && data.requiredSkills.size() <= 240)) &&
+        (!('facilityConditions' in data) || (data.facilityConditions is string && data.facilityConditions.size() <= 300)) &&
+        (!('workDate' in data) || (data.workDate is string && data.workDate.size() <= 20)) &&
+        (!('cropOrFarmInfo' in data) || (data.cropOrFarmInfo is string && data.cropOrFarmInfo.size() <= 160)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1500)) &&
+        (!('descriptionHi' in data) || (data.descriptionHi is string && data.descriptionHi.size() <= 1500)) &&
+        (!('interviewDetails' in data) || (data.interviewDetails is string && data.interviewDetails.size() <= 400)) &&
+        (!('interviewDetailsHi' in data) || (data.interviewDetailsHi is string && data.interviewDetailsHi.size() <= 400)) &&
+        (!('sourceLanguage' in data) || (data.sourceLanguage is string && data.sourceLanguage.size() <= 10)) &&
+        data.location is map &&
+        data.location.lat is number && data.location.lat >= -90 && data.location.lat <= 90 &&
+        data.location.lng is number && data.location.lng >= -180 && data.location.lng <= 180 &&
+        data.location.address is string && data.location.address.size() >= 2 && data.location.address.size() <= 300 &&
+        data.perks is map &&
+        data.urgent is bool &&
+        (!('workplaceRiskLevel' in data) || data.workplaceRiskLevel in ['low', 'medium', 'high']) &&
+        (!('workplaceRiskNotes' in data) || (data.workplaceRiskNotes is string && data.workplaceRiskNotes.size() <= 400)) &&
+        (!('safetyGearProvided' in data) || data.safetyGearProvided is bool) &&
+        (!('accidentInsuranceAvailable' in data) || data.accidentInsuranceAvailable is bool) &&
+        (!('insurancePolicyDetails' in data) || (data.insurancePolicyDetails is string && data.insurancePolicyDetails.size() <= 240)) &&
+        (!('workplaceAddress' in data) || (
+          data.workplaceAddress is map &&
+          (!('googleMapUrl' in data.workplaceAddress) || (
+            data.workplaceAddress.googleMapUrl is string &&
+            data.workplaceAddress.googleMapUrl.size() <= 500 &&
+            (data.workplaceAddress.googleMapUrl == '' || data.workplaceAddress.googleMapUrl.matches('^https://.+'))
+          ))
+        )) &&
+        (!('workplacePhotos' in data) || (
+          data.workplacePhotos is list &&
+          data.workplacePhotos.size() <= 10 &&
+          (
+            data.workplacePhotos.size() == 0 ||
+            (
+              data.workplacePhotos[0] is string &&
+              data.workplacePhotos[0].size() <= 500 &&
+              data.workplacePhotos[0].matches('^https://.+')
+            )
+          )
+        )) &&
+        (!('facilities' in data) || data.facilities is map) &&
+        (!('paymentDetails' in data) || data.paymentDetails is map) &&
+        (!('safetyDetails' in data) || (
+          data.safetyDetails is map &&
+          !('emergencyContactPhone' in data.safetyDetails) &&
+          !('emergencyContactName' in data.safetyDetails)
+        )) &&
+        (!('labourBenefits' in data) || data.labourBenefits is map) &&
+        (!('genderFacilities' in data) || data.genderFacilities is map) &&
+        (!('employerVerification' in data) || data.employerVerification is map) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        (!('createdAtDate' in data) || (data.createdAtDate is string && data.createdAtDate.size() <= 20)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isAllowedEmployerSession() {
+      return !exists(/databases/$(database)/documents/verification_public/$(request.auth.uid)) || (
+        get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.accountRole != 'worker' &&
+        !(get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.verificationStatus in ['suspended', 'blocked'])
+      );
+    }
+
+    function hasVerifiedEmployerClaim() {
+      return request.auth.token.phone_number != null || (
+        exists(/databases/$(database)/documents/verification_public/$(request.auth.uid)) && (
+          get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.identityVerified == true ||
+          get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.mobileVerified == true
+        )
+      );
+    }
+
+    function isValidJobPrivateContact(data) {
+      return data.keys().hasAll(['jobId', 'employerId', 'employerPhone', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'jobId', 'employerId', 'employerPhone', 'employerIdProof',
+          'employerAddress', 'emergencyContactName', 'emergencyContactPhone',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.jobId) &&
+        isValidId(data.employerId) &&
+        data.employerPhone is string && data.employerPhone.size() >= 6 && data.employerPhone.size() <= 32 &&
+        (!('employerIdProof' in data) || (data.employerIdProof is string && data.employerIdProof.size() <= 120)) &&
+        (!('employerAddress' in data) || (data.employerAddress is string && data.employerAddress.size() <= 240)) &&
+        (!('emergencyContactName' in data) || (data.emergencyContactName is string && data.emergencyContactName.size() <= 100)) &&
+        (!('emergencyContactPhone' in data) || (data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 32)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -1101,5 +1256,120 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/disputes/$(disputeId));
       allow update, delete: if false;
     }
+
+    // Real-Time Chat System Rules (Verified participants only; strict field schema and message immutability)
+    match /chats/{roomId}/messages/{msgId} {
+      allow get: if isValidRoomId(roomId) && isValidId(msgId) && isVerifiedSession() && (
+        roomId.matches('^' + request.auth.uid + '_.*') ||
+        roomId.matches('.*_' + request.auth.uid + '$') ||
+        roomId.matches('.*_' + request.auth.uid + '_.*')
+      );
+      allow list: if isValidRoomId(roomId) && isVerifiedSession() && (
+        roomId.matches('^' + request.auth.uid + '_.*') ||
+        roomId.matches('.*_' + request.auth.uid + '$') ||
+        roomId.matches('.*_' + request.auth.uid + '_.*')
+      );
+      allow create: if isValidRoomId(roomId) && isValidId(msgId) && isVerifiedSession() &&
+        isValidChatMessage(incoming()) &&
+        incoming().roomId == roomId &&
+        incoming().createdAt == request.time && (
+          roomId.matches('^' + request.auth.uid + '_.*') ||
+          roomId.matches('.*_' + request.auth.uid + '$') ||
+          roomId.matches('.*_' + request.auth.uid + '_.*')
+        );
+      allow update, delete: if false;
+    }
+
+    // Live Job Postings (PII-isolated; Role-guarded Create; Strict Owner-Only Edit/Delete; Admin moderation w/ Audit Log)
+    match /jobs/{jobId} {
+      allow get: if isValidId(jobId) && (
+        existing().status == 'open' ||
+        (isSignedIn() && existing().employerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'open' ||
+        (isSignedIn() && existing().employerId == request.auth.uid) ||
+        isAdmin();
+      allow create: if isValidId(jobId) && isVerifiedSession() &&
+        isValidJobPosting(incoming()) &&
+        isAllowedEmployerSession() &&
+        incoming().jobId == jobId &&
+        incoming().employerId == request.auth.uid &&
+        incoming().status == 'open' &&
+        (!('employerVerified' in incoming()) || incoming().employerVerified == false || hasVerifiedEmployerClaim()) &&
+        !('lastAuditActionId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(jobId) && isVerifiedSession() &&
+        isValidJobPosting(incoming()) &&
+        incoming().jobId == existing().jobId &&
+        incoming().employerId == existing().employerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().employerId == request.auth.uid &&
+            isAllowedEmployerSession() &&
+            existing().status != 'removed' &&
+            incoming().status in ['open', 'closed'] &&
+            (!('employerVerified' in incoming()) || incoming().employerVerified == existing().employerVerified) &&
+            (!('employerRating' in incoming()) || incoming().employerRating == existing().employerRating) &&
+            !('lastAuditActionId' in incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'category', 'title', 'titleHi', 'profession', 'skillType',
+              'salaryDaily', 'salaryWeekly', 'salaryMonthly', 'salaryHourly',
+              'vacancies', 'filledVacancies', 'workingHours', 'weeklyHoliday',
+              'overtimeRate', 'paymentSchedule', 'requiredSkills', 'facilityConditions',
+              'workDate', 'cropOrFarmInfo', 'description', 'descriptionHi',
+              'interviewDetails', 'interviewDetailsHi', 'urgent', 'sourceLanguage',
+              'workplaceRiskLevel', 'workplaceRiskNotes', 'safetyGearProvided',
+              'accidentInsuranceAvailable', 'insurancePolicyDetails',
+              'location', 'workplaceAddress', 'workplacePhotos', 'perks',
+              'facilities', 'paymentDetails', 'safetyDetails', 'labourBenefits',
+              'genderFacilities', 'employerVerification', 'employerName', 'employerRole',
+              'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().status in ['closed', 'removed'] &&
+            hasAdminAuditLog(jobId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastAuditActionId', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(jobId) && isVerifiedSession() &&
+        existing().employerId == request.auth.uid &&
+        existing().status != 'removed';
+    }
+
+    // PII-Isolated Job Contact Vault (Strictly Owner & Verified Admin ONLY — Zero Cross-User PII Access)
+    match /jobs_private_contact/{jobId} {
+      allow get: if isValidId(jobId) && isSignedIn() && (existing().employerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().employerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(jobId) && isVerifiedSession() &&
+        isValidJobPrivateContact(incoming()) &&
+        isAllowedEmployerSession() &&
+        incoming().jobId == jobId &&
+        incoming().employerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          exists(/databases/$(database)/documents/jobs/$(jobId)) ||
+          existsAfter(/databases/$(database)/documents/jobs/$(jobId))
+        );
+      allow update: if isValidId(jobId) && isVerifiedSession() &&
+        isValidJobPrivateContact(incoming()) &&
+        incoming().jobId == existing().jobId &&
+        incoming().employerId == existing().employerId &&
+        existing().employerId == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'employerPhone', 'employerIdProof', 'employerAddress',
+          'emergencyContactName', 'emergencyContactPhone', 'updatedAt'
+        ]);
+      allow delete: if isValidId(jobId) && isVerifiedSession() &&
+        existing().employerId == request.auth.uid;
+    }
   }
 }
+

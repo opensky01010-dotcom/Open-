@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
-import { Job, Language } from '../types';
+import React, { useEffect, useState } from 'react';
+import { FacilityStatus, Job, Language } from '../types';
 import { getLanguageMeta } from '../data/languages';
 import { getTranslations, getProfessionLabel } from '../data/translations';
 import { getAgriUiStrings } from '../data/agricultureData';
+import { getPostJobStrings } from '../data/postJobTranslations';
 import { getLocalizedJob, getLocalizedRole } from '../utils/translateJob';
+import {
+  buildGoogleMapsLink,
+  fetchJobPrivateContact,
+  JobPrivateContactPayload,
+} from '../services/jobService';
 import {
   X,
   MapPin,
@@ -31,6 +37,12 @@ import {
   IdCard,
   FileSignature,
   CheckCircle2,
+  ExternalLink,
+  Camera,
+  Users,
+  BedDouble,
+  SmartphoneCharging,
+  IndianRupee,
 } from 'lucide-react';
 
 interface JobDetailModalProps {
@@ -65,6 +77,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   onOpenFraudReport,
 }) => {
   const t = getTranslations(language);
+  const f = getPostJobStrings(language);
   const langMeta = getLanguageMeta(language);
   const localizedJob = getLocalizedJob(job, language);
   const isHi = language === 'hi';
@@ -73,6 +86,19 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   const [offlineBooked, setOfflineBooked] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const [applicationNote, setApplicationNote] = useState('');
+  const [privateContact, setPrivateContact] = useState<JobPrivateContactPayload | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    if (!job.employerPhone || !job.safetyDetails?.emergencyContactPhone) {
+      void fetchJobPrivateContact(job.id).then((res) => {
+        if (mounted && res) setPrivateContact(res);
+      });
+    }
+    return () => {
+      mounted = false;
+    };
+  }, [job.id, job.employerPhone, job.safetyDetails?.emergencyContactPhone]);
 
   const handleApplyClick = () => {
     setApplied(true);
@@ -83,9 +109,45 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
   const displayDesc = showOriginal ? job.description : localizedJob.description;
   const displayInterview = showOriginal ? job.interviewDetails : localizedJob.interviewDetails;
 
-  const employerPhone = job.employerPhone || '+91 98111 22334';
-  const riskLevel = job.workplaceRiskLevel || 'medium';
-  const isInsured = job.accidentInsuranceAvailable ?? Boolean(job.perks.esic);
+  const safeHttpsLink = (raw?: string): string => {
+    if (!raw) return 'https://www.google.com/maps';
+    const trimmed = raw.trim();
+    return /^https:\/\/[^\s]+$/i.test(trimmed) ? trimmed : 'https://www.google.com/maps';
+  };
+
+  const safePhotoSrc = (raw?: string): string => {
+    if (!raw) return '';
+    const trimmed = raw.trim();
+    if (/^https:\/\/[^\s]+$/i.test(trimmed)) return trimmed;
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+      return trimmed;
+    }
+    return '';
+  };
+
+  const employerPhone = job.employerPhone || privateContact?.employerPhone || '';
+  const employerIdProof =
+    job.employerIdProof ||
+    privateContact?.employerIdProof ||
+    (job.employerVerified
+      ? isHi
+        ? 'प्लेटफ़ॉर्म KYC सत्यापित'
+        : 'Platform KYC Verified'
+      : isHi
+      ? 'दस्तावेज़ गोपनीय'
+      : 'Document Protected');
+  const employerAddress =
+    job.employerAddress || privateContact?.employerAddress;
+  const emergencyName =
+    job.safetyDetails?.emergencyContactName || privateContact?.emergencyContactName;
+  const emergencyPhone =
+    job.safetyDetails?.emergencyContactPhone || privateContact?.emergencyContactPhone;
+
+  const riskLevel = job.safetyDetails?.riskLevel || job.workplaceRiskLevel || 'medium';
+  const isInsured =
+    job.safetyDetails?.accidentInsuranceAvailable ??
+    job.accidentInsuranceAvailable ??
+    Boolean(job.perks.esic);
 
   const riskBadgeStyle =
     riskLevel === 'high'
@@ -96,6 +158,33 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
 
   const riskLabel =
     riskLevel === 'high' ? t.riskHigh : riskLevel === 'low' ? t.riskLow : t.riskMedium;
+
+  const statusPill = (status: FacilityStatus) => {
+    if (status === 'free') {
+      return (
+        <span className="bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
+          {f.statusFree}
+        </span>
+      );
+    }
+    if (status === 'paid') {
+      return (
+        <span className="bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded text-[10px] font-bold">
+          {f.statusPaid}
+        </span>
+      );
+    }
+    return (
+      <span className="bg-slate-200 text-slate-600 px-1.5 py-0.5 rounded text-[10px] font-semibold">
+        {f.statusNotAvailable}
+      </span>
+    );
+  };
+
+  const mapLink = safeHttpsLink(
+    job.workplaceAddress?.googleMapUrl ||
+      buildGoogleMapsLink(job.location.lat, job.location.lng, job.location.address)
+  );
 
   return (
     <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
@@ -140,23 +229,51 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
             </div>
           )}
 
-          {/* Salary Highlight Card */}
-          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 flex justify-between items-center">
-            <div>
-              <span className="text-xs text-emerald-700 font-semibold uppercase">{t.dailySalary}</span>
-              <div className="text-2xl font-black text-emerald-900">
-                ₹{job.salaryDaily} <span className="text-xs font-normal text-emerald-700">{t.perDay}</span>
+          {/* Salary Highlight & Payment Modes Card */}
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-3">
+            <div className="flex justify-between items-center gap-2">
+              <div>
+                <span className="text-xs text-emerald-700 font-semibold uppercase">{t.dailySalary}</span>
+                <div className="text-2xl font-black text-emerald-900">
+                  ₹{job.salaryDaily} <span className="text-xs font-normal text-emerald-700">{t.perDay}</span>
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="text-xs text-emerald-700 font-semibold uppercase">{t.monthlySalary}</span>
+                <div className="text-2xl font-black text-emerald-900">
+                  ₹{job.salaryMonthly} <span className="text-xs font-normal text-emerald-700">{t.perMonth}</span>
+                </div>
               </div>
             </div>
-            <div className="text-right">
-              <span className="text-xs text-emerald-700 font-semibold uppercase">{t.monthlySalary}</span>
-              <div className="text-2xl font-black text-emerald-900">
-                ₹{job.salaryMonthly} <span className="text-xs font-normal text-emerald-700">{t.perMonth}</span>
+            {(job.salaryWeekly || job.salaryHourly || job.paymentDetails?.paymentModes?.length) && (
+              <div className="border-t border-emerald-200 pt-2 flex flex-wrap gap-2 text-[11px] text-emerald-950 font-semibold">
+                {job.salaryWeekly && (
+                  <span className="bg-white border border-emerald-200 px-2 py-0.5 rounded-md">
+                    {f.weeklyLabel}: ₹{job.salaryWeekly}
+                  </span>
+                )}
+                {job.salaryHourly && (
+                  <span className="bg-white border border-emerald-200 px-2 py-0.5 rounded-md">
+                    {f.hourlyLabel}: ₹{job.salaryHourly}
+                  </span>
+                )}
+                {job.paymentDetails?.paymentModes?.map((pm) => (
+                  <span key={pm} className="bg-emerald-700 text-white px-2 py-0.5 rounded-md uppercase">
+                    <IndianRupee className="w-3 h-3 inline mr-0.5" />
+                    {pm}
+                  </span>
+                ))}
+                {job.paymentDetails?.advanceAvailable && (
+                  <span className="bg-blue-100 text-blue-900 px-2 py-0.5 rounded-md">
+                    {f.advanceAvailLabel}
+                    {job.paymentDetails.advanceDetails ? `: ${job.paymentDetails.advanceDetails}` : ''}
+                  </span>
+                )}
               </div>
-            </div>
+            )}
           </div>
 
-          {/* 1. Employer Identity & Contact Verification */}
+          {/* 1. Employer Identity & Verification Status */}
           <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5">
             <div className="flex justify-between items-start gap-2">
               <div className="flex items-center space-x-3">
@@ -173,10 +290,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                     )}
                   </h4>
                   <p className="text-xs text-slate-500">
-                    {getLocalizedRole(job.employerRole, language)} • ⭐ {job.employerRating} / 5.0 •{' '}
-                    <span className="text-blue-700 font-semibold">
-                      {isHi ? 'दोनों पक्ष सत्यापित' : 'Dual Verified'}
-                    </span>
+                    {getLocalizedRole(job.employerRole, language)} • ⭐ {job.employerRating} / 5.0
                   </p>
                 </div>
               </div>
@@ -188,44 +302,153 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                 >
                   <MessageSquare className="w-4 h-4" />
                 </button>
-                <a
-                  href={`tel:${employerPhone.replace(/\s+/g, '')}`}
-                  className="p-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl transition"
-                  title={t.call}
-                >
-                  <Phone className="w-4 h-4" />
-                </a>
+                {employerPhone ? (
+                  <a
+                    href={`tel:${employerPhone.replace(/[^0-9+]/g, '')}`}
+                    className="p-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl transition"
+                    title={t.call}
+                  >
+                    <Phone className="w-4 h-4" />
+                  </a>
+                ) : null}
               </div>
             </div>
+
+            {job.employerVerification && (
+              <div className="flex flex-wrap gap-1.5 text-[10px] font-bold">
+                <span
+                  className={`px-2 py-0.5 rounded-full ${
+                    job.employerVerification.mobileOtpVerified
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {job.employerVerification.mobileOtpVerified
+                    ? `✓ ${f.otpVerifiedLabel}`
+                    : f.otpPendingLabel}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-full ${
+                    job.employerVerification.identityVerified
+                      ? 'bg-blue-100 text-blue-800'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {job.employerVerification.identityVerified
+                    ? `✓ ${f.identityVerifiedLabel}`
+                    : f.identityPendingLabel}
+                </span>
+                {job.employerVerification.workplaceVerified && (
+                  <span className="bg-teal-100 text-teal-900 px-2 py-0.5 rounded-full">
+                    ✓ {f.workplaceVerifiedLabel}
+                  </span>
+                )}
+              </div>
+            )}
 
             <div className="border-t border-slate-200 pt-2 text-[11px] text-slate-700 space-y-1">
               <div className="flex items-center gap-1.5">
                 <Phone className="w-3.5 h-3.5 text-emerald-700 flex-shrink-0" />
                 <span>
-                  {isHi ? 'संपर्क नंबर:' : 'Contact:'} <strong>{employerPhone}</strong>
+                  {isHi ? 'संपर्क नंबर:' : 'Contact:'}{' '}
+                  <strong>
+                    {employerPhone ||
+                      (isHi ? 'गोपनीय — चैट या Apply द्वारा जुड़ें' : 'Protected — Chat or Apply to connect')}
+                  </strong>
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
                 <IdCard className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
                 <span>
                   {isHi ? 'पहचान / पंजीकरण:' : 'Verified ID:'}{' '}
-                  <strong>{job.employerIdProof || 'Platform KYC Verified'}</strong>
+                  <strong>{employerIdProof}</strong>
                 </span>
               </div>
-              {job.employerAddress && (
+              {employerAddress && (
                 <div className="flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
                   <span>
-                    {isHi ? 'नियोक्ता पता:' : 'Employer Address:'} {job.employerAddress}
+                    {isHi ? 'नियोक्ता पता:' : 'Employer Address:'} {employerAddress}
                   </span>
                 </div>
               )}
             </div>
           </div>
 
-          {/* 2 & 3. Workplace Risk & Accident Insurance Disclosure */}
+          {/* Workplace Full Address, Google Map & Photos */}
+          <div className="bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 space-y-2.5 text-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h4 className="font-bold text-blue-950 flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-blue-700" />
+                {f.addrTitle}
+              </h4>
+              <a
+                href={mapLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 bg-slate-900 hover:bg-black text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1"
+              >
+                <ExternalLink className="w-3 h-3" />
+                <span>{f.openMapBtn}</span>
+              </a>
+            </div>
+            <p className="text-slate-800 font-semibold">{job.location.address}</p>
+            {job.workplaceAddress && (
+              <div className="grid grid-cols-2 gap-1.5 text-[11px] text-slate-700">
+                <div><strong>{f.stateLabel.replace(' *', '')}:</strong> {job.workplaceAddress.state}</div>
+                <div><strong>{f.districtLabel.replace(' *', '')}:</strong> {job.workplaceAddress.district}</div>
+                {job.workplaceAddress.block && (
+                  <div><strong>{f.blockLabel}:</strong> {job.workplaceAddress.block}</div>
+                )}
+                {job.workplaceAddress.panchayat && (
+                  <div><strong>{f.panchayatLabel}:</strong> {job.workplaceAddress.panchayat}</div>
+                )}
+                <div><strong>{f.villageCityLabel.replace(' *', '')}:</strong> {job.workplaceAddress.villageOrCity}</div>
+                {job.workplaceAddress.pinCode && (
+                  <div><strong>{f.pinCodeLabel}:</strong> {job.workplaceAddress.pinCode}</div>
+                )}
+              </div>
+            )}
+            <div className="text-[11px] font-mono text-blue-900">
+              GPS: {job.location.lat.toFixed(4)}, {job.location.lng.toFixed(4)}
+            </div>
+            {job.workplacePhotos && job.workplacePhotos.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="text-[11px] font-bold text-blue-950 flex items-center gap-1">
+                  <Camera className="w-3.5 h-3.5" /> {f.photosLabel}
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {job.workplacePhotos.map((rawSrc, idx) => {
+                    const cleanSrc = safePhotoSrc(rawSrc);
+                    if (!cleanSrc) return null;
+                    const isHttps = cleanSrc.startsWith('https://');
+                    return isHttps ? (
+                      <a
+                        key={`${cleanSrc.slice(0, 24)}_${idx}`}
+                        href={cleanSrc}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="rounded-lg overflow-hidden border border-blue-200 aspect-video bg-white block"
+                      >
+                        <img src={cleanSrc} alt={`Site ${idx + 1}`} className="w-full h-full object-cover" />
+                      </a>
+                    ) : (
+                      <div
+                        key={`local_${idx}`}
+                        className="rounded-lg overflow-hidden border border-blue-200 aspect-video bg-white"
+                      >
+                        <img src={cleanSrc} alt={`Site ${idx + 1}`} className="w-full h-full object-cover" />
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* 2 & 3. Workplace Risk, Safety Equipment, First Aid & Accident Insurance */}
           <div className="space-y-3">
-            {/* Workplace Risk Card */}
+            {/* Workplace Risk & Safety Card */}
             <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 space-y-2">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <h4 className="font-bold text-amber-950 text-xs flex items-center gap-1.5">
@@ -237,22 +460,49 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-amber-900 leading-relaxed">
-                {job.workplaceRiskNotes ||
+                {job.safetyDetails?.riskNotes ||
+                  job.workplaceRiskNotes ||
                   (isHi
                     ? 'कार्यस्थल पर सामान्य सुरक्षा सावधानियों और सुरक्षा उपकरणों का पालन आवश्यक है।'
                     : 'Standard site safety precautions and protective gear apply at this location.')}
               </p>
-              <div className="text-[11px] font-semibold text-amber-950 flex items-center gap-1.5 pt-1">
-                <HardHat className="w-3.5 h-3.5 text-amber-700" />
-                <span>
-                  {job.safetyGearProvided !== false
-                    ? isHi
-                      ? '✓ सुरक्षा उपकरण (हेलमेट/दस्ताने) साइट पर उपलब्ध'
-                      : '✓ Protective safety gear provided on site'
-                    : isHi
-                    ? '⚠️ सुरक्षा उपकरण के संबंध में नियोक्ता से पहले बात करें'
-                    : '⚠️ Confirm safety gear availability with employer'}
-                </span>
+              <div className="text-[11px] font-semibold text-amber-950 space-y-1 pt-1">
+                <div className="flex items-center gap-1.5">
+                  <HardHat className="w-3.5 h-3.5 text-amber-700" />
+                  <span>
+                    {job.safetyGearProvided !== false
+                      ? job.safetyDetails?.safetyEquipmentList
+                        ? `✓ ${job.safetyDetails.safetyEquipmentList}`
+                        : isHi
+                        ? '✓ सुरक्षा उपकरण (हेलमेट/दस्ताने) साइट पर उपलब्ध'
+                        : '✓ Protective safety gear provided on site'
+                      : isHi
+                      ? '⚠️ सुरक्षा उपकरण के संबंध में नियोक्ता से पहले बात करें'
+                      : '⚠️ Confirm safety gear availability with employer'}
+                  </span>
+                </div>
+                {job.safetyDetails && (
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    <span className="bg-white border border-amber-200 px-2 py-0.5 rounded">
+                      {job.safetyDetails.firstAidAvailable ? `✓ ${f.firstAidLabel}` : `✕ ${f.firstAidLabel}`}
+                    </span>
+                    <span className="bg-white border border-amber-200 px-2 py-0.5 rounded">
+                      {job.safetyDetails.safetyTrainingProvided
+                        ? `✓ ${f.safetyTrainingLabel}`
+                        : `✕ ${f.safetyTrainingLabel}`}
+                    </span>
+                  </div>
+                )}
+                {job.safetyDetails?.safetyTrainingDetails && (
+                  <p className="text-[11px] text-amber-900">
+                    {f.safetyTrainingDetailsLabel}: {job.safetyDetails.safetyTrainingDetails}
+                  </p>
+                )}
+                {(emergencyName || emergencyPhone) && (
+                  <p className="text-[11px] text-rose-800 font-bold">
+                    🆘 {f.emergencyContactNameLabel}: {emergencyName || ''} {emergencyPhone ? `(${emergencyPhone})` : ''}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -296,7 +546,7 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
             </div>
           </div>
 
-            <div className="bg-slate-900 text-white rounded-xl p-3.5 space-y-2.5">
+          <div className="bg-slate-900 text-white rounded-xl p-3.5 space-y-2.5">
             <div className="flex items-center justify-between text-[11px] text-emerald-300 font-bold">
               <span>🛡️ {isHi ? 'मजदूर सुरक्षा, अनुबंध और अधिकार सहायता' : 'Worker Safety, Agreement & Rights'}</span>
               <span>24×7 Support</span>
@@ -376,50 +626,163 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
             )}
           </div>
 
-          {/* Complete Job Perks & Facilities */}
+          {/* Complete Accommodation, Facilities & Labour Benefits (Free / Paid / Not Available) */}
           <div>
             <h3 className="font-bold text-slate-900 text-sm mb-3 flex items-center gap-1.5">
               <Award className="w-4 h-4 text-emerald-600" /> {t.perksAndBenefits}
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.food ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <Utensils className="w-4 h-4 text-amber-600 flex-shrink-0" />
-                <span>{t.food}</span>
+            {job.facilities ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><Home className="w-3.5 h-3.5 text-blue-600" /> {f.facStay}</span>
+                  {statusPill(job.facilities.stay)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><Utensils className="w-3.5 h-3.5 text-amber-600" /> {f.facFood}</span>
+                  {statusPill(job.facilities.food)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><Droplets className="w-3.5 h-3.5 text-cyan-600" /> {f.facWater}</span>
+                  {statusPill(job.facilities.cleanWater)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><Zap className="w-3.5 h-3.5 text-yellow-600" /> {f.facElectricity}</span>
+                  {statusPill(job.facilities.electricity)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><Bath className="w-3.5 h-3.5 text-purple-600" /> {f.facBathroom}</span>
+                  {statusPill(job.facilities.bathroom)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><Building2 className="w-3.5 h-3.5 text-teal-600" /> {f.facToilet}</span>
+                  {statusPill(job.facilities.toilet)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><BedDouble className="w-3.5 h-3.5 text-indigo-600" /> {f.facBedding}</span>
+                  {statusPill(job.facilities.bedding)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><SmartphoneCharging className="w-3.5 h-3.5 text-emerald-600" /> {f.facCharging}</span>
+                  {statusPill(job.facilities.mobileCharging)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><HeartPulse className="w-3.5 h-3.5 text-rose-600" /> {f.facMedical}</span>
+                  {statusPill(job.facilities.medical)}
+                </div>
+                <div className="p-2.5 rounded-xl border bg-slate-50 flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-semibold text-slate-800"><Bus className="w-3.5 h-3.5 text-emerald-600" /> TA: ₹{job.perks.travelAllowance}</span>
+                  {statusPill(job.labourBenefits?.travelFareStatus || (job.perks.travelAllowance > 0 ? 'free' : 'not_available'))}
+                </div>
               </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.accommodation ? 'bg-blue-50 border-blue-200 text-blue-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <Home className="w-4 h-4 text-blue-600 flex-shrink-0" />
-                <span>{t.accommodation}</span>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.food ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
+                  <Utensils className="w-4 h-4 text-amber-600 flex-shrink-0" />
+                  <span>{t.food}</span>
+                </div>
+                <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.accommodation ? 'bg-blue-50 border-blue-200 text-blue-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
+                  <Home className="w-4 h-4 text-blue-600 flex-shrink-0" />
+                  <span>{t.accommodation}</span>
+                </div>
+                <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.drinkingWater ? 'bg-cyan-50 border-cyan-200 text-cyan-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
+                  <Droplets className="w-4 h-4 text-cyan-600 flex-shrink-0" />
+                  <span>{t.water}</span>
+                </div>
+                <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.electricity ? 'bg-yellow-50 border-yellow-200 text-yellow-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
+                  <Zap className="w-4 h-4 text-yellow-600 flex-shrink-0" />
+                  <span>{t.electricity}</span>
+                </div>
+                <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.bathroom ? 'bg-purple-50 border-purple-200 text-purple-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
+                  <Bath className="w-4 h-4 text-purple-600 flex-shrink-0" />
+                  <span>{t.bathroom}</span>
+                </div>
+                <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.travelAllowance > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
+                  <Bus className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                  <span>TA: ₹{job.perks.travelAllowance}</span>
+                </div>
               </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.drinkingWater ? 'bg-cyan-50 border-cyan-200 text-cyan-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <Droplets className="w-4 h-4 text-cyan-600 flex-shrink-0" />
-                <span>{t.water}</span>
-              </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.electricity ? 'bg-yellow-50 border-yellow-200 text-yellow-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <Zap className="w-4 h-4 text-yellow-600 flex-shrink-0" />
-                <span>{t.electricity}</span>
-              </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.bathroom ? 'bg-purple-50 border-purple-200 text-purple-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <Bath className="w-4 h-4 text-purple-600 flex-shrink-0" />
-                <span>{t.bathroom}</span>
-              </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.travelAllowance > 0 ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <Bus className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <span>TA: ₹{job.perks.travelAllowance}</span>
-              </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.pf ? 'bg-indigo-50 border-indigo-200 text-indigo-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <ShieldCheck className="w-4 h-4 text-indigo-600 flex-shrink-0" />
-                <span>{t.pf}</span>
-              </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.esic ? 'bg-rose-50 border-rose-200 text-rose-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <HeartPulse className="w-4 h-4 text-rose-600 flex-shrink-0" />
-                <span>{t.esic}</span>
-              </div>
-              <div className={`p-2.5 rounded-xl border flex items-center space-x-2 text-xs font-medium ${job.perks.medical ? 'bg-teal-50 border-teal-200 text-teal-900' : 'bg-slate-50 border-slate-200 text-slate-400 opacity-60'}`}>
-                <HeartPulse className="w-4 h-4 text-teal-600 flex-shrink-0" />
-                <span>{t.medical}</span>
-              </div>
+            )}
+
+            {/* Labour Benefits Badges (PF / ESIC / Bonus / Paid Leave) */}
+            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px]">
+              <span className="bg-indigo-50 border border-indigo-200 text-indigo-900 px-2 py-0.5 rounded-md font-semibold">
+                {f.pfLabel}: {job.labourBenefits ? (job.labourBenefits.pfStatus === 'free' ? f.statusFree : job.labourBenefits.pfStatus === 'paid' ? f.statusPaid : f.statusNotAvailable) : (job.perks.pf ? f.statusFree : f.statusNotAvailable)}
+              </span>
+              <span className="bg-rose-50 border border-rose-200 text-rose-900 px-2 py-0.5 rounded-md font-semibold">
+                {f.esicLabel}: {job.labourBenefits ? (job.labourBenefits.esicStatus === 'free' ? f.statusFree : job.labourBenefits.esicStatus === 'paid' ? f.statusPaid : f.statusNotAvailable) : (job.perks.esic ? f.statusFree : f.statusNotAvailable)}
+              </span>
+              {job.labourBenefits?.bonusOrIncentive && (
+                <span className="bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-md font-bold">
+                  🎁 {f.bonusLabel}
+                </span>
+              )}
+              {job.labourBenefits?.paidLeave && (
+                <span className="bg-blue-100 text-blue-900 px-2 py-0.5 rounded-md font-bold">
+                  🗓️ {f.paidLeaveLabel}
+                </span>
+              )}
             </div>
           </div>
+
+          {/* Gender-Specific Separate Facilities */}
+          {job.genderFacilities && (
+            <div className="bg-purple-50 border border-purple-200 rounded-xl p-3.5 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h4 className="font-bold text-purple-950 flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-purple-700" />
+                  {f.genderTitle}
+                </h4>
+                <span className="bg-purple-700 text-white px-2 py-0.5 rounded-full text-[10px] font-bold">
+                  {job.genderFacilities.hiringPreference === 'women_only'
+                    ? f.prefWomen
+                    : job.genderFacilities.hiringPreference === 'men_only'
+                    ? f.prefMen
+                    : f.prefBoth}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]">
+                <div className="flex justify-between bg-white px-2.5 py-1.5 rounded-lg border border-purple-100">
+                  <span>👩 {f.womenToiletLabel}</span>
+                  {statusPill(job.genderFacilities.separateWomenToilet)}
+                </div>
+                <div className="flex justify-between bg-white px-2.5 py-1.5 rounded-lg border border-purple-100">
+                  <span>👩 {f.womenBathroomLabel}</span>
+                  {statusPill(job.genderFacilities.separateWomenBathroom)}
+                </div>
+                <div className="flex justify-between bg-white px-2.5 py-1.5 rounded-lg border border-purple-100">
+                  <span>👩 {f.womenStayLabel}</span>
+                  {statusPill(job.genderFacilities.separateWomenStay)}
+                </div>
+                <div className="flex justify-between bg-white px-2.5 py-1.5 rounded-lg border border-purple-100">
+                  <span>👨 {f.menToiletLabel}</span>
+                  {statusPill(job.genderFacilities.separateMenToilet)}
+                </div>
+                <div className="flex justify-between bg-white px-2.5 py-1.5 rounded-lg border border-purple-100">
+                  <span>👨 {f.menBathroomLabel}</span>
+                  {statusPill(job.genderFacilities.separateMenBathroom)}
+                </div>
+                <div className="flex justify-between bg-white px-2.5 py-1.5 rounded-lg border border-purple-100">
+                  <span>👨 {f.menStayLabel}</span>
+                  {statusPill(job.genderFacilities.separateMenStay)}
+                </div>
+              </div>
+              {(job.genderFacilities.womenNightSafetyTransport ||
+                job.genderFacilities.femaleSupervisorAvailable) && (
+                <div className="flex flex-wrap gap-1.5 text-[11px] font-bold text-purple-900">
+                  {job.genderFacilities.womenNightSafetyTransport && (
+                    <span className="bg-white border border-purple-200 px-2 py-0.5 rounded">
+                      ✓ {f.womenNightSafetyLabel}
+                    </span>
+                  )}
+                  {job.genderFacilities.femaleSupervisorAvailable && (
+                    <span className="bg-white border border-purple-200 px-2 py-0.5 rounded">
+                      ✓ {f.femaleSupervisorLabel}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Timing, Fixed Payment Date, Skills & Work Schedule */}
           <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 grid grid-cols-2 gap-3 text-xs">
@@ -474,6 +837,12 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                 <div>
                   <span className="text-slate-500">{isHi ? 'सुविधा शर्तें: ' : 'Facility Conditions: '}</span>
                   <span className="text-slate-700 font-medium">{job.facilityConditions}</span>
+                </div>
+              )}
+              {job.labourBenefits?.otherBenefitsNote && (
+                <div>
+                  <span className="text-slate-500">{f.otherBenefitsLabel}: </span>
+                  <span className="text-slate-700 font-medium">{job.labourBenefits.otherBenefitsNote}</span>
                 </div>
               )}
             </div>

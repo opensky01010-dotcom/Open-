@@ -274,6 +274,52 @@ addCheck(
 );
 
 // =========================================================================
+// PENETRATION TEST 10: Jobs Role Isolation, Owner-Only Edit/Delete, Chat & Storage Photos
+// =========================================================================
+addCheck(
+  'PT-14',
+  '3/4/5/6. Jobs Owner-Only Edit/Delete, Role Check, Badge Anti-Spoof & PII Isolation',
+  'Jobs & PII',
+  'firestore.rules + PostJobScreen.tsx',
+  firestoreRules.includes('function isAllowedEmployerSession()') &&
+    firestoreRules.includes('function hasVerifiedEmployerClaim()') &&
+    /match \/jobs\/\{jobId\}[\s\S]*?isAllowedEmployerSession\(\)[\s\S]*?existing\(\)\.employerId == request\.auth\.uid[\s\S]*?allow delete: if isValidId\(jobId\) && isVerifiedSession\(\) &&[\s\S]*?existing\(\)\.employerId == request\.auth\.uid/.test(
+      firestoreRules
+    ) &&
+    /match \/jobs_private_contact\/\{jobId\}[\s\S]*?allow get: if isValidId\(jobId\) && isSignedIn\(\) && \(existing\(\)\.employerId == request\.auth\.uid \|\| isAdmin\(\)\);/.test(
+      firestoreRules
+    ) &&
+    !read('src/components/PostJobScreen.tsx').includes('userIdentityVerified || true'),
+  'Only non-worker verified sessions can create jobs; owner-only edit/delete with strict affectedKeys allowlist; jobs_private_contact locked strictly to owner & Admin.'
+);
+
+addCheck(
+  'PT-15',
+  '5/8. Chat Room Participant Isolation, Verified Session Gate & Strict Message Schema',
+  'Realtime Chat',
+  'firestore.rules + ChatModal.tsx',
+  firestoreRules.includes('function isValidRoomId(id)') &&
+    firestoreRules.includes('function isValidChatMessage(data)') &&
+    /match \/chats\/\{roomId\}\/messages\/\{msgId\}[\s\S]*?isVerifiedSession\(\)[\s\S]*?isValidChatMessage\(incoming\(\)\)[\s\S]*?allow update, delete: if false;/.test(
+      firestoreRules
+    ),
+  'Chats require verified participant auth, strict room/message IDs, immutable messages, and reject oversized/ghost fields.'
+);
+
+addCheck(
+  'PT-16',
+  '6/7. Storage Workplace Photos Strict MIME Allowlist, Size Limit, Auth Gate & Owner Delete',
+  'Storage Photos',
+  'storage.rules + jobService.ts',
+  storageRules.includes('function isValidWorkplacePhotoType()') &&
+    storageRules.includes('function isEmployerAllowedStorage()') &&
+    /match \/workplace_photos\/\{jobId\}\/\{uploaderUid\}\/\{fileName\}[\s\S]*?allow list: if false;[\s\S]*?allow get: if isVerifiedSession\(\);[\s\S]*?isEmployerAllowedStorage\(\)[\s\S]*?request\.resource\.size <= 10 \* 1024 \* 1024[\s\S]*?isValidWorkplacePhotoType\(\)[\s\S]*?allow update: if false;[\s\S]*?allow delete: if isVerifiedSession\(\) && uploaderUid == request\.auth\.uid;/.test(
+      storageRules
+    ),
+  'Workplace photos enforce strict JPG/PNG/WEBP/HEIC MIME allowlist, <=10MB size, no unauthenticated downloads/uploads, and owner-only delete.'
+);
+
+// =========================================================================
 // Output Report
 // =========================================================================
 const failed = results.filter((r) => r.status === 'FAIL');

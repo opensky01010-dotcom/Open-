@@ -75,7 +75,10 @@ export const MapView: React.FC<MapViewProps> = ({
   };
 
   const filteredJobs = jobs.filter(job => {
-    const isClosed = job.filledVacancies && job.vacancies && job.filledVacancies >= job.vacancies;
+    const isClosed =
+      job.status === 'closed' ||
+      job.status === 'removed' ||
+      (job.filledVacancies && job.vacancies && job.filledVacancies >= job.vacancies);
     if (isClosed) return false;
     const isAgri = job.category === 'agriculture' || isAgricultureProfession(job.profession);
     if (categoryFilter === 'agriculture' && !isAgri) return false;

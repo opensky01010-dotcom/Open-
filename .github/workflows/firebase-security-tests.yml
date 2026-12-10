@@ -37,10 +37,10 @@ jobs:
       - name: Lint Firestore Security Rules
         run: npx eslint firestore.rules
 
-      - name: Run Static & Guard Security Audit (13 Checks)
+      - name: Run Static & Guard Security Audit (16 Checks)
         run: npm run test:security:static
 
-      - name: Run Live Firebase Emulator Security Suite (12 Penetration Tests)
+      - name: Run Live Firebase Emulator Security Suite (14 Penetration Tests)
         run: firebase emulators:exec --project demo-strong-alcove-9drm3 --only auth,firestore,storage "node scripts/run_ci_emulator_report.mjs"
 
       - name: Upload Security Test JSON Report

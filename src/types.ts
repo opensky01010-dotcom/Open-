@@ -120,6 +120,92 @@ export interface AdminPrivacyAuditEntry {
   timestamp: string;
 }
 
+export type FacilityStatus = 'free' | 'paid' | 'not_available';
+
+export interface DetailedJobFacilities {
+  stay: FacilityStatus;
+  food: FacilityStatus;
+  cleanWater: FacilityStatus;
+  electricity: FacilityStatus;
+  bathroom: FacilityStatus;
+  toilet: FacilityStatus;
+  bedding: FacilityStatus;
+  mobileCharging: FacilityStatus;
+  medical: FacilityStatus;
+  paidChargesNote?: string;
+}
+
+export interface WorkplaceAddressDetails {
+  fullAddress: string;
+  state: string;
+  district: string;
+  block?: string;
+  panchayat?: string;
+  villageOrCity: string;
+  pinCode?: string;
+  googleMapUrl?: string;
+}
+
+export interface SalaryAndPaymentDetails {
+  daily?: number;
+  weekly?: number;
+  monthly?: number;
+  hourly?: number;
+  overtimeAvailable?: boolean;
+  overtimeRate?: string;
+  advanceAvailable?: boolean;
+  advanceDetails?: string;
+  paymentDate?: string;
+  paymentModes?: Array<'upi' | 'bank' | 'cash'>;
+}
+
+export interface WorkerSafetyDetails {
+  riskLevel: 'low' | 'medium' | 'high';
+  riskNotes?: string;
+  safetyEquipmentProvided: boolean;
+  safetyEquipmentList?: string;
+  firstAidAvailable: boolean;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  accidentInsuranceAvailable: boolean;
+  insurancePolicyDetails?: string;
+  safetyTrainingProvided: boolean;
+  safetyTrainingDetails?: string;
+}
+
+export interface LabourBenefitsDetails {
+  pfStatus: FacilityStatus;
+  esicStatus: FacilityStatus;
+  medicalStatus: FacilityStatus;
+  weeklyHoliday: string;
+  bonusOrIncentive?: boolean;
+  paidLeave?: boolean;
+  travelFareStatus?: FacilityStatus;
+  otherBenefitsNote?: string;
+}
+
+export interface GenderFacilitiesDetails {
+  hiringPreference: 'both' | 'men_only' | 'women_only';
+  menVacancies?: number;
+  womenVacancies?: number;
+  separateWomenToilet: FacilityStatus;
+  separateWomenBathroom: FacilityStatus;
+  separateWomenStay: FacilityStatus;
+  womenNightSafetyTransport?: boolean;
+  femaleSupervisorAvailable?: boolean;
+  separateMenToilet: FacilityStatus;
+  separateMenBathroom: FacilityStatus;
+  separateMenStay: FacilityStatus;
+}
+
+export interface EmployerVerificationSnapshot {
+  mobileOtpVerified: boolean;
+  identityVerified: boolean;
+  companyDetailsVerified: boolean;
+  workplaceVerified: boolean;
+  workplaceVerificationMethod?: string;
+}
+
 export interface JobPerks {
   food: boolean;
   accommodation: boolean;
@@ -145,6 +231,7 @@ export interface JobLocalizedContent {
 
 export interface Job {
   id: string;
+  status?: 'open' | 'closed' | 'removed';
   title: string;
   titleHi: string;
   profession: string;
@@ -168,7 +255,9 @@ export interface Job {
   workDate?: string;
   cropOrFarmInfo?: string;
   salaryDaily: number;
+  salaryWeekly?: number;
   salaryMonthly: number;
+  salaryHourly?: number;
   workingHours: string;
   weeklyHoliday: string;
   overtimeRate: string;
@@ -181,6 +270,14 @@ export interface Job {
     address: string;
     distanceKm: number;
   };
+  workplaceAddress?: WorkplaceAddressDetails;
+  workplacePhotos?: string[];
+  facilities?: DetailedJobFacilities;
+  paymentDetails?: SalaryAndPaymentDetails;
+  safetyDetails?: WorkerSafetyDetails;
+  labourBenefits?: LabourBenefitsDetails;
+  genderFacilities?: GenderFacilitiesDetails;
+  employerVerification?: EmployerVerificationSnapshot;
   description: string;
   descriptionHi: string;
   vacanciesCount?: number;
@@ -262,6 +359,7 @@ export interface ChatMessage {
   receiverId: string;
   text: string;
   timestamp: string;
+  date?: string;
 }
 
 export interface Workshop {

@@ -234,11 +234,73 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
         createdAt: now,
         updatedAt: now,
       });
+
+      await db.doc('verification_public/worker1').set({
+        userId: 'worker1',
+        displayName: 'Sunil Worker',
+        accountRole: 'worker',
+        mobileVerified: true,
+        identityVerified: true,
+        verificationStatus: 'approved',
+        available: true,
+        consentAccepted: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('verification_public/employer1').set({
+        userId: 'employer1',
+        displayName: 'Ramesh Contractor',
+        accountRole: 'contractor',
+        mobileVerified: true,
+        identityVerified: true,
+        verificationStatus: 'approved',
+        available: true,
+        consentAccepted: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('jobs/job_emp1').set({
+        jobId: 'job_emp1',
+        employerId: 'employer1',
+        employerName: 'Ramesh Contractor',
+        employerRole: 'contractor',
+        employerVerified: true,
+        employerRating: 4.8,
+        status: 'open',
+        category: 'general',
+        title: 'Site Mason Helper Needed',
+        profession: 'mason',
+        salaryDaily: 700,
+        salaryMonthly: 18200,
+        vacancies: 4,
+        filledVacancies: 0,
+        location: { lat: 28.6139, lng: 77.209, address: 'Sector 62, Noida' },
+        perks: { food: true, accommodation: true },
+        urgent: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await db.doc('jobs_private_contact/job_emp1').set({
+        jobId: 'job_emp1',
+        employerId: 'employer1',
+        employerPhone: '+91 9811100001',
+        employerIdProof: 'Contractor Reg #HR-441',
+        employerAddress: 'Private Office 12, Noida',
+        emergencyContactName: 'Site Manager',
+        emergencyContactPhone: '+91 9811100002',
+        createdAt: now,
+        updatedAt: now,
+      });
     });
   });
 
   after(async () => {
-    await testEnv.cleanup();
+    if (testEnv && typeof testEnv.cleanup === 'function') {
+      await testEnv.cleanup();
+    }
   });
 
   // -------------------------------------------------------------------------
@@ -384,7 +446,7 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
       admin2Db.doc('disputes/d_open').update({
         status: 'resolved',
         bothSidesReviewed: true,
-        decisionOutcome: 'wage_recovery_ordered',
+        decisionOutcome: 'complainant_upheld',
         decisionReason: 'Ordered employer to settle pending wages within 48 hours.',
         decidedByUid: 'admin2',
         decidedByEmail: 'admin2@livejobapp.in',
@@ -399,7 +461,7 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
     batch.update(admin2Db.doc('disputes/d_open'), {
       status: 'resolved',
       bothSidesReviewed: true,
-      decisionOutcome: 'wage_recovery_ordered',
+      decisionOutcome: 'complainant_upheld',
       decisionReason: 'Reviewed worker muster roll and employer reply; wage recovery ordered.',
       decidedByUid: 'admin2',
       decidedByEmail: 'admin2@livejobapp.in',
@@ -639,7 +701,7 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
     finalAppealBatch.update(admin2Db.doc('disputes/d_appeal'), {
       status: 'resolved',
       bothSidesReviewed: true,
-      decisionOutcome: 'wage_recovery_ordered',
+      decisionOutcome: 'complainant_upheld',
       decisionReason: 'Muster roll verified by independent appeal judge; full wage recovery ordered.',
       appealStatus: 'final_upheld',
       appealDecidedByUid: 'admin2',
@@ -732,5 +794,171 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
     await assertSucceeds(
       neutralAdminStorage.ref('dispute_evidence/d_coi_recused/worker1/coi_proof.pdf').getDownloadURL()
     );
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 6: Jobs, Role Permissions, Owner-Only Edit/Delete & Chat Security
+  // -------------------------------------------------------------------------
+  it('6A. Unauthenticated users and Worker role CANNOT post jobs; verified Employer/Contractor succeeds without spoofing badges', async () => {
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+    const workerDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const emp2Db = testEnv
+      .authenticatedContext('employer2', { email: 'emp2@example.com', email_verified: true })
+      .firestore();
+
+    const baseJobPayload = (uid, verifiedFlag = false) => ({
+      jobId: 'job_test_new',
+      employerId: uid,
+      employerName: 'Test Employer Co',
+      employerRole: 'company',
+      employerVerified: verifiedFlag,
+      employerRating: 4.8,
+      status: 'open',
+      category: 'general',
+      title: 'Electrician Needed',
+      profession: 'electrician',
+      salaryDaily: 800,
+      salaryMonthly: 20800,
+      vacancies: 3,
+      filledVacancies: 0,
+      location: { lat: 28.6139, lng: 77.209, address: 'Noida Sector 62' },
+      perks: { food: true, accommodation: false },
+      urgent: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    await assertFails(unauthDb.doc('jobs/job_test_new').set(baseJobPayload('anon1', false)));
+    await assertFails(workerDb.doc('jobs/job_test_new').set(baseJobPayload('worker1', false)));
+    // Unverified employer2 cannot spoof employerVerified=true
+    await assertFails(emp2Db.doc('jobs/job_test_new').set(baseJobPayload('employer2', true)));
+    // Verified-session employer2 posting batched job + private contact with employerVerified=false succeeds
+    const postBatch = emp2Db.batch();
+    postBatch.set(emp2Db.doc('jobs/job_test_new'), baseJobPayload('employer2', false));
+    postBatch.set(emp2Db.doc('jobs_private_contact/job_test_new'), {
+      jobId: 'job_test_new',
+      employerId: 'employer2',
+      employerPhone: '+91 9811199999',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    await assertSucceeds(postBatch.commit());
+  });
+
+  it('6B. Only authenticated Job Owner can edit/delete their job; private contacts & ID proofs stay strictly isolated', async () => {
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+    const workerDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const emp1Db = testEnv
+      .authenticatedContext('employer1', { email: 'emp1@example.com', email_verified: true })
+      .firestore();
+    const emp2Db = testEnv
+      .authenticatedContext('employer2', { email: 'emp2@example.com', email_verified: true })
+      .firestore();
+
+    await assertFails(unauthDb.doc('jobs_private_contact/job_emp1').get());
+    await assertFails(workerDb.doc('jobs_private_contact/job_emp1').get());
+    await assertFails(emp2Db.doc('jobs_private_contact/job_emp1').get());
+    await assertSucceeds(emp1Db.doc('jobs_private_contact/job_emp1').get());
+
+    await assertFails(emp2Db.doc('jobs/job_emp1').update({ title: 'Hijacked Title', updatedAt: serverTimestamp() }));
+    await assertFails(emp2Db.doc('jobs/job_emp1').delete());
+    await assertFails(workerDb.doc('jobs/job_emp1').delete());
+
+    await assertSucceeds(
+      emp1Db.doc('jobs/job_emp1').update({
+        title: 'Site Mason Helper Updated',
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(emp1Db.doc('jobs_private_contact/job_emp1').delete());
+    await assertSucceeds(emp1Db.doc('jobs/job_emp1').delete());
+  });
+
+  it('6C. Chat system blocks unauthenticated and non-participant access while enforcing strict message schema', async () => {
+    const unauthDb = testEnv.unauthenticatedContext().firestore();
+    const workerDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const outsiderDb = testEnv
+      .authenticatedContext('outsider', { email: 'out@example.com', email_verified: true })
+      .firestore();
+
+    const roomId = 'employer1_worker1_job_emp1';
+    await assertFails(unauthDb.collection(`chats/${roomId}/messages`).get());
+    await assertFails(outsiderDb.collection(`chats/${roomId}/messages`).get());
+    await assertFails(
+      outsiderDb.doc(`chats/${roomId}/messages/msg_bad`).set({
+        roomId,
+        senderId: 'outsider',
+        receiverId: 'worker1',
+        text: 'Unauthorized injection',
+        createdAt: serverTimestamp(),
+      })
+    );
+    await assertSucceeds(
+      workerDb.doc(`chats/${roomId}/messages/msg_ok`).set({
+        roomId,
+        senderId: 'worker1',
+        senderName: 'Sunil Worker',
+        receiverId: 'employer1',
+        jobTitle: 'Site Mason',
+        text: 'Namaste, kab aana hai?',
+        createdAt: serverTimestamp(),
+      })
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 7: Workplace Photos Storage Security (Auth, Role, MIME, Owner Delete)
+  // -------------------------------------------------------------------------
+  it('7A. Workplace Photos reject unauthenticated reads, worker uploads, SVG/HTML, and non-owner deletes', async () => {
+    const unauthStorage = testEnv.unauthenticatedContext().storage(BUCKET_URL);
+    const workerStorage = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+    const emp1Storage = testEnv
+      .authenticatedContext('employer1', { email: 'emp1@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+    const emp2Storage = testEnv
+      .authenticatedContext('employer2', { email: 'emp2@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+
+    const jpgBytes = Buffer.from([255, 216, 255, 224, 0, 16, 74, 70]);
+
+    await assertFails(
+      unauthStorage.ref('workplace_photos/job_emp1/employer1/site.jpg').put(jpgBytes, {
+        contentType: 'image/jpeg',
+      })
+    );
+    await assertFails(
+      workerStorage.ref('workplace_photos/job_emp1/worker1/site.jpg').put(jpgBytes, {
+        contentType: 'image/jpeg',
+      })
+    );
+    await assertFails(
+      emp1Storage.ref('workplace_photos/job_emp1/employer1/bad.svg').put(Buffer.from('<svg/>'), {
+        contentType: 'image/svg+xml',
+      })
+    );
+    await assertFails(
+      emp1Storage.ref('workplace_photos/job_emp1/employer1/bad.html').put(Buffer.from('<h1>x</h1>'), {
+        contentType: 'text/html',
+      })
+    );
+
+    await assertSucceeds(
+      emp1Storage.ref('workplace_photos/job_emp1/employer1/site.jpg').put(jpgBytes, {
+        contentType: 'image/jpeg',
+      })
+    );
+
+    await assertFails(unauthStorage.ref('workplace_photos/job_emp1/employer1/site.jpg').getDownloadURL());
+    await assertSucceeds(workerStorage.ref('workplace_photos/job_emp1/employer1/site.jpg').getDownloadURL());
+    await assertFails(emp2Storage.ref('workplace_photos/job_emp1/employer1/site.jpg').delete());
+    await assertSucceeds(emp1Storage.ref('workplace_photos/job_emp1/employer1/site.jpg').delete());
   });
 });

@@ -23,6 +23,7 @@ import {
   HeartPulse,
   ShieldAlert,
   Scale,
+  PlusCircle,
 } from 'lucide-react';
 
 interface HomeScreenProps {
@@ -49,6 +50,7 @@ interface HomeScreenProps {
   termsAccepted?: boolean;
   currentTermsVersion?: string;
   currentTermsDate?: string;
+  onPostJob?: () => void;
   onPostAgriJob?: () => void;
   onOpenAgriMap?: () => void;
 }
@@ -77,6 +79,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   termsAccepted = false,
   currentTermsVersion = '1.0',
   currentTermsDate = '2026-12-08',
+  onPostJob,
   onPostAgriJob,
   onOpenAgriMap,
 }) => {
@@ -99,11 +102,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   const urgentJobs = jobs.filter(
-    (j) => j.urgent && (!j.filledVacancies || j.filledVacancies < j.vacancies)
+    (j) =>
+      j.status !== 'closed' &&
+      j.status !== 'removed' &&
+      j.urgent &&
+      (!j.filledVacancies || j.filledVacancies < j.vacancies)
   );
 
   return (
     <div className="space-y-6 pb-12">
+      {/* Prominent Post a Job Action Banner (Owners, Contractors, Companies & Farmers) */}
+      {onPostJob && (
+        <div className="bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white p-4 sm:p-5 rounded-2xl shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center space-x-3">
+            <div className="p-3 bg-white/20 rounded-xl animate-bounce flex-shrink-0">
+              <PlusCircle className="w-7 h-7 text-yellow-300" />
+            </div>
+            <div>
+              <span className="bg-amber-900 text-amber-200 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                📢 {isHi ? 'नियोक्ता / ठेकेदार / किसान पोस्टिंग डेस्क' : 'Employer & Contractor Hiring Desk'}
+              </span>
+              <h3 className="font-black text-base sm:text-lg mt-1">
+                {isHi ? 'क्या आप काम पर रखना चाहते हैं? नई नौकरी पोस्ट करें' : 'Looking to Hire Workers? Post a Job Vacancy'}
+              </h3>
+              <p className="text-xs text-amber-100 mt-0.5">
+                {isHi
+                  ? 'काम का नाम, मजदूरी, GPS लोकेशन, रहने-खाने की सुविधा और सुरक्षा शर्तों के साथ तुरंत जॉब पोस्ट करें।'
+                  : 'Post jobs instantly with GPS location, wages, food, stay & safety disclosures in 22 Indian languages.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onPostJob}
+            className="px-5 py-3 bg-white text-amber-900 hover:bg-amber-50 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shadow-lg flex items-center gap-2 transition flex-shrink-0"
+          >
+            <PlusCircle className="w-4 h-4 text-amber-700" />
+            <span>{isHi ? '➕ नौकरी पोस्ट करें (Post a Job)' : 'Post a Job Now'}</span>
+          </button>
+        </div>
+      )}
+
       {/* Emergency SOS Broadcast Banner */}
       <div className="bg-gradient-to-r from-red-600 to-rose-700 text-white p-4 rounded-2xl shadow-lg flex items-center justify-between gap-3">
         <div className="flex items-center space-x-3">

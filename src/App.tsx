@@ -22,6 +22,13 @@ import {
 import { auth, type FirebaseAuthUser } from './firebase';
 import { fetchMyVerificationBundle } from './services/verificationService';
 import {
+  closeJobInFirebase,
+  deleteJobFromFirebase,
+  fetchJobsFromFirebase,
+  loadLocalDeletedJobIds,
+  loadLocalPostedJobs,
+} from './services/jobService';
+import {
   loadTermsVersions,
   saveTermsVersions,
   loadConsentRecords,
@@ -82,7 +89,18 @@ export default function App() {
     return saved || 'hi';
   });
   const [activeTab, setActiveTab] = useState<string>('home');
-  const [jobs, setJobs] = useState<Job[]>(MOCK_JOBS);
+  const [jobs, setJobs] = useState<Job[]>(() => {
+    const deleted = new Set(loadLocalDeletedJobIds());
+    const localPosted = loadLocalPostedJobs();
+    const merged = new Map<string, Job>();
+    [...localPosted, ...MOCK_JOBS].forEach((job) => {
+      if (!deleted.has(job.id) && job.status !== 'removed' && !merged.has(job.id)) {
+        merged.set(job.id, job);
+      }
+    });
+    return Array.from(merged.values());
+  });
+  const [editingJob, setEditingJob] = useState<Job | null>(null);
   const [baseWorkers, setBaseWorkers] = useState<User[]>(MOCK_USERS);
   const [workshops, setWorkshops] = useState<Workshop[]>(MOCK_WORKSHOPS);
   const [appliedJobIds, setAppliedJobIds] = useState<string[]>([]);
@@ -223,6 +241,27 @@ export default function App() {
     });
     return unsub;
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchJobsFromFirebase().then((cloudJobs) => {
+      if (cancelled || cloudJobs.length === 0) return;
+      const deleted = new Set(loadLocalDeletedJobIds());
+      const localPosted = loadLocalPostedJobs();
+      setJobs((prev) => {
+        const merged = new Map<string, Job>();
+        [...cloudJobs, ...localPosted, ...prev, ...MOCK_JOBS].forEach((job) => {
+          if (!deleted.has(job.id) && job.status !== 'removed' && !merged.has(job.id)) {
+            merged.set(job.id, job);
+          }
+        });
+        return Array.from(merged.values());
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser?.uid]);
 
   const workers: User[] = baseWorkers.map((w) => ({
     ...w,
@@ -635,19 +674,63 @@ export default function App() {
     showToast(t.notifApplied);
   };
 
-  const handleJobPosted = (newJob: Job) => {
+  const handleJobPosted = (
+    savedJob: Job,
+    meta?: { isEdit: boolean; savedToCloud: boolean }
+  ) => {
     const t = getTranslations(language);
-    setJobs((prev) => [newJob, ...prev]);
-    setActiveTab('home');
-    pushNotification('job_posted', newJob.title, newJob.title, newJob.sourceLanguage || language);
-    showToast(t.notifJobPosted);
+    setJobs((prev) => {
+      const exists = prev.some((j) => j.id === savedJob.id);
+      return exists
+        ? prev.map((j) => (j.id === savedJob.id ? savedJob : j))
+        : [savedJob, ...prev];
+    });
+    setEditingJob(null);
+    setActiveTab(meta?.isEdit ? 'my_jobs' : 'home');
+    pushNotification(
+      'job_posted',
+      savedJob.title,
+      savedJob.title,
+      savedJob.sourceLanguage || language
+    );
+    showToast(
+      meta?.isEdit
+        ? language === 'hi'
+          ? '✅ नौकरी पोस्ट अपडेट कर दी गई!'
+          : '✅ Job posting updated!'
+        : t.notifJobPosted
+    );
   };
 
   const handleCloseJob = (jobId: string) => {
     const t = getTranslations(language);
-    setJobs((prev) => prev.map((j) => (j.id === jobId ? { ...j, filledVacancies: j.vacancies } : j)));
+    const target = jobs.find((j) => j.id === jobId);
+    if (target) {
+      void closeJobInFirebase(target);
+    }
+    setJobs((prev) =>
+      prev.map((j) =>
+        j.id === jobId ? { ...j, status: 'closed', filledVacancies: j.vacancies } : j
+      )
+    );
     pushNotification('system', t.notifVacancyClosed);
     showToast(t.notifVacancyClosed);
+  };
+
+  const handleDeleteJob = (job: Job) => {
+    void deleteJobFromFirebase(job);
+    setJobs((prev) => prev.filter((j) => j.id !== job.id));
+    if (editingJob?.id === job.id) {
+      setEditingJob(null);
+    }
+    if (selectedJob?.id === job.id) {
+      setSelectedJob(null);
+    }
+    showToast(
+      language === 'hi'
+        ? '🗑️ नौकरी पोस्ट हटा दी गई।'
+        : '🗑️ Job posting deleted.'
+    );
   };
 
   const handleGpsCheckIn = (job: Job) => {
@@ -692,6 +775,7 @@ export default function App() {
   };
 
   const handleBottomNavChange = (tab: string) => {
+    setEditingJob(null);
     if (tab === 'post') setPostAgriMode(false);
     if (tab === 'vacancy_map') setMapCategoryFilter('all');
     if (tab === 'search') setInitialSearchProf('all');
@@ -784,7 +868,13 @@ export default function App() {
             termsAccepted={termsAccepted}
             currentTermsVersion={latestTermsVersion.version}
             currentTermsDate={latestTermsVersion.effectiveDate}
+            onPostJob={() => {
+              setEditingJob(null);
+              setPostAgriMode(false);
+              setActiveTab('post');
+            }}
             onPostAgriJob={() => {
+              setEditingJob(null);
               setPostAgriMode(true);
               setActiveTab('post');
             }}
@@ -826,6 +916,7 @@ export default function App() {
             onSelectWorker={(w) => setSelectedWorkerForContact(w)}
             onAddWorkshop={(w) => setWorkshops([w, ...workshops])}
             onOpenPostJob={() => {
+              setEditingJob(null);
               setPostAgriMode(currentRole === 'farmer');
               setActiveTab('post');
             }}
@@ -834,9 +925,20 @@ export default function App() {
 
         {activeTab === 'post' && (
           <PostJobScreen
+            key={editingJob?.id || (postAgriMode ? 'new-agri' : 'new-job')}
             currentRole={currentRole}
             language={language}
             initialAgriMode={postAgriMode}
+            editingJob={editingJob}
+            userMobileVerified={isCurrentMobileOtpVerified}
+            userIdentityVerified={isCurrentIdentityVerified}
+            defaultEmployerName={currentUser.name}
+            defaultEmployerPhone={currentUser.phone}
+            onOpenVerificationCenter={() => setShowVerificationCenter(true)}
+            onCancelEdit={() => {
+              setEditingJob(null);
+              setActiveTab('my_jobs');
+            }}
             onJobPosted={handleJobPosted}
           />
         )}
@@ -852,6 +954,7 @@ export default function App() {
             gpsCheckIns={gpsCheckIns}
             contactRequests={contactRequests}
             currentUserId={currentUser.id}
+            currentFirebaseUid={firebaseUser?.uid || null}
             currentUserAvailable={currentUser.available}
             workerPrivacy={currentWorkerPrivacy}
             completedJobIds={completedJobIds}
@@ -859,6 +962,12 @@ export default function App() {
             onRespondContactRequest={handleRespondContactRequest}
             onToggleAvailability={handleToggleWorkerAvailability}
             onSelectJob={(j) => setSelectedJob(j)}
+            onEditJob={(job) => {
+              setEditingJob(job);
+              setPostAgriMode(job.category === 'agriculture');
+              setActiveTab('post');
+            }}
+            onDeleteJob={handleDeleteJob}
             onOpenVideoInterview={(title) => setVideoInterviewTitle(title)}
             onCloseJob={handleCloseJob}
             onOpenWorkAgreement={(j) => setAgreementJob(j)}
@@ -989,6 +1098,10 @@ export default function App() {
               );
             }}
             onRemoveJob={(jobId) => {
+              const target = jobs.find((j) => j.id === jobId);
+              if (target) {
+                void deleteJobFromFirebase(target);
+              }
               setJobs((prev) => prev.filter((j) => j.id !== jobId));
               showToast(language === 'hi' ? 'जॉब पोस्ट हटा दी गई' : 'Job post removed');
             }}

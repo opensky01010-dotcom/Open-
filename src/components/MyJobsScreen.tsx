@@ -24,6 +24,8 @@ import {
   ShieldCheck,
   PowerOff,
   Ban,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 
 interface MyJobsScreenProps {
@@ -36,6 +38,7 @@ interface MyJobsScreenProps {
   gpsCheckIns?: GpsCheckIn[];
   contactRequests?: ContactRequest[];
   currentUserId?: string;
+  currentFirebaseUid?: string | null;
   currentUserAvailable?: boolean;
   workerPrivacy?: WorkerPrivacySettings;
   completedJobIds?: string[];
@@ -43,6 +46,8 @@ interface MyJobsScreenProps {
   onRespondContactRequest?: (requestId: string, action: 'accepted' | 'rejected' | 'revoked') => void;
   onToggleAvailability?: (val: boolean) => void;
   onSelectJob: (job: Job) => void;
+  onEditJob?: (job: Job) => void;
+  onDeleteJob?: (job: Job) => void;
   onOpenVideoInterview: (jobTitle: string) => void;
   onCloseJob: (jobId: string) => void;
   onOpenWorkAgreement?: (job: Job) => void;
@@ -59,6 +64,7 @@ export const MyJobsScreen: React.FC<MyJobsScreenProps> = ({
   gpsCheckIns = [],
   contactRequests = [],
   currentUserId = 'user_1',
+  currentFirebaseUid = null,
   currentUserAvailable = true,
   workerPrivacy,
   completedJobIds = [],
@@ -66,6 +72,8 @@ export const MyJobsScreen: React.FC<MyJobsScreenProps> = ({
   onRespondContactRequest,
   onToggleAvailability,
   onSelectJob,
+  onEditJob,
+  onDeleteJob,
   onOpenVideoInterview,
   onCloseJob,
   onOpenWorkAgreement,
@@ -75,11 +83,16 @@ export const MyJobsScreen: React.FC<MyJobsScreenProps> = ({
   const p = getPrivacyStrings(language);
   const isHi = language === 'hi';
   const [checkingInId, setCheckingInId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   const myAppliedJobs = jobs.filter((j) => appliedJobIds.includes(j.id));
   const myPostedJobs = jobs.filter(
     (j) =>
-      (j.employerId === 'current_employer' || j.employerRole === currentRole) &&
+      j.status !== 'removed' &&
+      (j.employerId === 'current_employer' ||
+        (currentFirebaseUid && j.employerId === currentFirebaseUid) ||
+        j.employerRole === currentRole) &&
+      j.status !== 'closed' &&
       (!j.filledVacancies || j.filledVacancies < j.vacancies)
   );
 
@@ -131,34 +144,95 @@ export const MyJobsScreen: React.FC<MyJobsScreenProps> = ({
               return (
                 <div
                   key={job.id}
-                  className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
+                  className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-col gap-3"
                 >
-                  <div>
-                    <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded font-bold">
-                      {getProfessionLabel(job.profession, language)}
-                    </span>
-                    <h4 className="font-bold text-slate-900 text-sm mt-1">{locJob.title}</h4>
-                    <p className="text-xs text-slate-500 mt-1">
-                      ₹{job.salaryDaily}
-                      {t.perDay} • {t.vacanciesLabel}: {job.vacancies} ({job.filledVacancies || 0})
-                    </p>
+                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                    <div>
+                      <span className="bg-emerald-100 text-emerald-800 text-[10px] px-2 py-0.5 rounded font-bold">
+                        {getProfessionLabel(job.profession, language)}
+                      </span>
+                      <h4 className="font-bold text-slate-900 text-sm mt-1">{locJob.title}</h4>
+                      <p className="text-xs text-slate-500 mt-1">
+                        ₹{job.salaryDaily}
+                        {t.perDay} • {t.vacanciesLabel}: {job.vacancies} ({job.filledVacancies || 0})
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-emerald-600" />
+                        {job.workplaceAddress?.villageOrCity
+                          ? `${job.workplaceAddress.villageOrCity}, ${job.workplaceAddress.district}`
+                          : job.location.address}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 w-full sm:w-auto justify-end">
+                      <button
+                        type="button"
+                        onClick={() => onSelectJob(job)}
+                        className="px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl text-xs font-bold transition"
+                      >
+                        {t.manageBtn}
+                      </button>
+                      {onEditJob && (
+                        <button
+                          type="button"
+                          onClick={() => onEditJob(job)}
+                          className="px-3 py-1.5 bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-xl text-xs font-bold transition flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>{isHi ? 'संपादित' : 'Edit'}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onCloseJob(job.id)}
+                        className="px-3 py-1.5 bg-amber-100 hover:bg-amber-200 text-amber-800 rounded-xl text-xs font-bold transition flex items-center gap-1"
+                        title={t.closeVacancy}
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>{t.closeVacancy}</span>
+                      </button>
+                      {onDeleteJob && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setConfirmDeleteId(confirmDeleteId === job.id ? null : job.id)
+                          }
+                          className="px-3 py-1.5 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-xl text-xs font-bold transition flex items-center gap-1"
+                          title={isHi ? 'हटाएँ' : 'Delete'}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{isHi ? 'हटाएँ' : 'Delete'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                  <div className="flex gap-2 w-full sm:w-auto justify-end">
-                    <button
-                      onClick={() => onSelectJob(job)}
-                      className="px-3 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl text-xs font-bold transition"
-                    >
-                      {t.manageBtn}
-                    </button>
-                    <button
-                      onClick={() => onCloseJob(job.id)}
-                      className="px-3 py-1.5 bg-red-100 hover:bg-red-200 text-red-700 rounded-xl text-xs font-bold transition flex items-center gap-1"
-                      title={t.closeVacancy}
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>{t.closeVacancy}</span>
-                    </button>
-                  </div>
+                  {confirmDeleteId === job.id && onDeleteJob && (
+                    <div className="bg-rose-50 border border-rose-200 rounded-xl p-2.5 flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-rose-900">
+                        {isHi
+                          ? 'क्या आप इस नौकरी पोस्ट को स्थायी रूप से हटाना चाहते हैं?'
+                          : 'Permanently delete this job posting?'}
+                      </span>
+                      <div className="flex gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            onDeleteJob(job);
+                          }}
+                          className="px-2.5 py-1 bg-rose-700 text-white rounded-lg font-bold"
+                        >
+                          {isHi ? 'हाँ, हटाएँ' : 'Confirm Delete'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2.5 py-1 bg-white border border-slate-300 text-slate-700 rounded-lg font-bold"
+                        >
+                          {isHi ? 'नहीं' : 'Cancel'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })

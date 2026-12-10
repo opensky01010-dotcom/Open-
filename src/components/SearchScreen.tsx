@@ -73,7 +73,10 @@ export const SearchScreen: React.FC<SearchScreenProps> = ({
   }, [initialProfession]);
 
   const filteredJobs = jobs.filter((job) => {
-    const isClosed = job.filledVacancies && job.vacancies && job.filledVacancies >= job.vacancies;
+    const isClosed =
+      job.status === 'closed' ||
+      job.status === 'removed' ||
+      (job.filledVacancies && job.vacancies && job.filledVacancies >= job.vacancies);
     if (isClosed) return false;
 
     const isAgriJob = job.category === 'agriculture' || isAgricultureProfession(job.profession);
