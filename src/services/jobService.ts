@@ -142,10 +142,14 @@ function buildPublicFirestoreJobDoc(job: Job, employerUid: string, isCreate: boo
     .filter(Boolean)
     .slice(0, 10);
 
+  const cleanEmployerName = clip(job.employerName, 120);
+  const cleanTitle = clip(job.title, 140);
+  const cleanProfession = clip(job.profession, 64);
+
   const rawDoc: Record<string, unknown> = {
     jobId: sanitizeId(job.id),
     employerId: sanitizeId(employerUid, 'emp'),
-    employerName: clip(job.employerName, 120) || 'Employer',
+    employerName: cleanEmployerName.length >= 2 ? cleanEmployerName : 'Employer',
     employerRole: job.employerRole,
     employerVerified: Boolean(job.employerVerified),
     employerRating: Number.isFinite(job.employerRating)
@@ -153,9 +157,9 @@ function buildPublicFirestoreJobDoc(job: Job, employerUid: string, isCreate: boo
       : 4.8,
     status: job.status === 'closed' ? 'closed' : 'open',
     category: job.category === 'agriculture' ? 'agriculture' : 'general',
-    title: clip(job.title, 140) || 'Job Vacancy',
+    title: cleanTitle.length >= 3 ? cleanTitle : 'Job Vacancy',
     titleHi: clip(job.titleHi || job.title, 140) || 'काम की आवश्यकता',
-    profession: clip(job.profession, 64) || 'helper',
+    profession: cleanProfession.length >= 2 ? cleanProfession : 'helper',
     skillType: job.skillType || 'skilled',
     salaryDaily: Math.max(0, Math.min(1000000, Number(job.salaryDaily) || 0)),
     salaryWeekly:
@@ -194,7 +198,7 @@ function buildPublicFirestoreJobDoc(job: Job, employerUid: string, isCreate: boo
     location: {
       lat: Math.max(-90, Math.min(90, Number(job.location.lat) || 28.6139)),
       lng: Math.max(-180, Math.min(180, Number(job.location.lng) || 77.209)),
-      address: clip(job.location.address, 300) || 'India',
+      address: clip(job.location.address, 300).length >= 2 ? clip(job.location.address, 300) : 'India',
       distanceKm: Number(job.location.distanceKm) || 0.5,
     },
     workplaceAddress: job.workplaceAddress
@@ -212,7 +216,7 @@ function buildPublicFirestoreJobDoc(job: Job, employerUid: string, isCreate: boo
         }
       : undefined,
     workplacePhotos: httpsPhotos,
-    perks: job.perks,
+    perks: job.perks || {},
     facilities: job.facilities,
     paymentDetails: job.paymentDetails,
     safetyDetails: job.safetyDetails
@@ -226,7 +230,7 @@ function buildPublicFirestoreJobDoc(job: Job, employerUid: string, isCreate: boo
     labourBenefits: job.labourBenefits,
     genderFacilities: job.genderFacilities,
     employerVerification: job.employerVerification,
-    createdAtDate: clip(job.createdAt, 20),
+    createdAtDate: isCreate ? clip(job.createdAt, 20) : undefined,
     updatedAt: serverTimestamp(),
   };
 
@@ -388,6 +392,9 @@ export async function updateJobInFirebase(job: Job): Promise<JobSaveResult> {
       employerVerified: Boolean(existingData.employerVerified),
       ...(typeof existingData.employerRating === 'number'
         ? { employerRating: existingData.employerRating }
+        : {}),
+      ...(typeof existingData.createdAtDate === 'string'
+        ? { createdAtDate: existingData.createdAtDate }
         : {}),
       createdAt: existingCreatedAt,
     };
