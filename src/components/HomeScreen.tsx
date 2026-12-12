@@ -59,6 +59,7 @@ interface HomeScreenProps {
   onPostJob?: () => void;
   onPostAgriJob?: () => void;
   onOpenAgriMap?: () => void;
+  onOpenShareApp?: () => void;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
@@ -93,6 +94,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onPostJob,
   onPostAgriJob,
   onOpenAgriMap,
+  onOpenShareApp,
 }) => {
   const t = getTranslations(language);
   const agriUi = getAgriUiStrings(language);
@@ -163,6 +165,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <PlusCircle className="w-4 h-4 text-amber-700" />
               <span>{isHi ? '➕ नौकरी पोस्ट करें (Post a Job)' : 'Post a Job Now'}</span>
             </button>
+            {onOpenShareApp && (
+              <button
+                type="button"
+                onClick={onOpenShareApp}
+                className="px-4 py-3 bg-amber-900 hover:bg-amber-950 text-white rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shadow-lg flex items-center gap-1.5 transition"
+              >
+                <span>🔗 {isHi ? 'शेयर ऐप' : 'Share App'}</span>
+              </button>
+            )}
           </div>
         </div>
       )}

@@ -16,7 +16,7 @@ import { getProfessionLabel } from '../data/translations';
 import { DEFAULT_WORKER_PRIVACY } from '../utils/locationPrivacy';
 import { PrivacySafetyPanel } from './PrivacySafetyPanel';
 import { TermsSectionFilter } from './TermsScreen';
-import { ShieldCheck, Camera, BookOpen, ExternalLink, Code, Droplet, FileText, CreditCard, Truck, GraduationCap, QrCode, Video, Lock, Trash2 } from 'lucide-react';
+import { ShieldCheck, Camera, BookOpen, ExternalLink, Code, Droplet, FileText, CreditCard, Truck, GraduationCap, QrCode, Video, Lock, Trash2, Share2 } from 'lucide-react';
 
 interface ProfileScreenProps {
   currentUser: User;
@@ -47,6 +47,7 @@ interface ProfileScreenProps {
   currentTermsVersion?: string;
   latestConsent?: ConsentRecord | null;
   onWithdrawConsent?: () => void;
+  onOpenShareApp?: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -78,6 +79,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   currentTermsVersion = '1.1',
   latestConsent = null,
   onWithdrawConsent,
+  onOpenShareApp,
 }) => {
   const t = TRANSLATIONS[language];
   const farmerUi = getFarmerTermsStrings(language);
@@ -663,6 +665,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <BookOpen className="w-4 h-4" /> {t.connectFirebaseGuide} <ExternalLink className="w-3.5 h-3.5" />
             </button>
           </div>
+
+          {/* Professional Share App Card */}
+          {onOpenShareApp && (
+            <div className="bg-gradient-to-r from-teal-700 to-emerald-800 text-white p-5 rounded-2xl shadow-lg space-y-3">
+              <div className="flex items-center space-x-2 text-emerald-200">
+                <Share2 className="w-5 h-5 text-emerald-300" />
+                <h3 className="font-bold text-sm">
+                  {language === 'hi' ? '🔗 Live Job ऐप शेयर करें (Share App)' : '🔗 Share Live Job App with Friends'}
+                </h3>
+              </div>
+              <p className="text-xs text-emerald-100 leading-relaxed">
+                {language === 'hi'
+                  ? 'WhatsApp, Telegram, SMS या एंड्रॉइड शेयर शीट के माध्यम से अपने दोस्तों, साथियों और नियोक्ताओं को यह ऐप भेजें।'
+                  : 'Send this app via WhatsApp, Telegram, SMS or Android Share Sheet to friends, workers and employers.'}
+              </p>
+              <button
+                onClick={onOpenShareApp}
+                className="w-full py-2.5 bg-white text-emerald-900 hover:bg-emerald-50 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition shadow"
+              >
+                <Share2 className="w-4 h-4 text-emerald-700" />
+                <span>{language === 'hi' ? '📲 ऐप शेयर करें (Share Now)' : 'Share App Now'}</span>
+              </button>
+            </div>
+          )}
 
           {/* Insurance Claim & Worker Safety Help Card */}
           {(onOpenInsuranceClaim || onOpenComplaint) && (

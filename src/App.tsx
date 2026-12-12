@@ -78,6 +78,7 @@ import { VacancyHeatmapModal } from './components/VacancyHeatmapModal';
 import { JobVacancyMapScreen } from './components/JobVacancyMapScreen';
 import { AppOpenAdModal } from './components/AppOpenAdModal';
 import { ApkDownloadModal } from './components/ApkDownloadModal';
+import { ShareAppModal } from './components/ShareAppModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { InsuranceClaimModal } from './components/InsuranceClaimModal';
 import { LoginScreen } from './components/LoginScreen';
@@ -175,6 +176,7 @@ export default function App() {
   const [showAdModal, setShowAdModal] = useState<boolean>(false);
   const [showHeatmapModal, setShowHeatmapModal] = useState<boolean>(false);
   const [showApkModal, setShowApkModal] = useState<boolean>(false);
+  const [showShareModal, setShowShareModal] = useState<boolean>(false);
   const [showInsuranceClaimModal, setShowInsuranceClaimModal] = useState<boolean>(false);
   const [showRegistrationModal, setShowRegistrationModal] = useState<boolean>(false);
   const [agreementJob, setAgreementJob] = useState<Job | null>(null);
@@ -1018,6 +1020,7 @@ export default function App() {
               setMapInitialMode('owner_jobs');
               setActiveTab('vacancy_map');
             }}
+            onOpenShareApp={() => setShowShareModal(true)}
           />
         )}
 
@@ -1201,6 +1204,7 @@ export default function App() {
                   : 'DPDP consent withdrawn and local personal data erased.'
               );
             }}
+            onOpenShareApp={() => setShowShareModal(true)}
           />
         )}
 
@@ -1498,6 +1502,13 @@ export default function App() {
         <ApkDownloadModal
           language={language}
           onClose={() => setShowApkModal(false)}
+        />
+      )}
+
+      {showShareModal && (
+        <ShareAppModal
+          language={language}
+          onClose={() => setShowShareModal(false)}
         />
       )}
 

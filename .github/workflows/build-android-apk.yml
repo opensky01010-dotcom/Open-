@@ -24,6 +24,16 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Cache Gradle Packages & Wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('package-lock.json', 'capacitor.config.ts') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Setup Android SDK & Command-line Tools
         uses: android-actions/setup-android@v4
         with:
@@ -34,6 +44,44 @@ jobs:
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> $GITHUB_PATH
           echo "$ANDROID_HOME/platform-tools" >> $GITHUB_PATH
           yes | sdkmanager --licenses || true
+
+      - name: Configure Gradle Mirrors, Retries & Exponential Backoff
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/01-mirrors-and-retry.gradle
+          allprojects { project ->
+              buildscript.repositories {
+                  google()
+                  maven {
+                      url 'https://maven-central.storage-download.googleapis.com/maven2/'
+                  }
+                  mavenCentral()
+              }
+              repositories {
+                  google()
+                  maven {
+                      url 'https://maven-central.storage-download.googleapis.com/maven2/'
+                  }
+                  mavenCentral()
+              }
+          }
+          EOF
+
+          cat << 'EOF' > ~/.gradle/gradle.properties
+          org.gradle.internal.repository.max.retries=10
+          org.gradle.internal.repository.initial.backoff=2000
+          org.gradle.internal.repository.max.backoff=60000
+          org.gradle.internal.http.socketTimeout=180000
+          org.gradle.internal.http.connectionTimeout=180000
+          systemProp.org.gradle.internal.repository.max.retries=10
+          systemProp.org.gradle.internal.repository.initial.backoff=2000
+          systemProp.org.gradle.internal.repository.max.backoff=60000
+          systemProp.org.gradle.internal.http.socketTimeout=180000
+          systemProp.org.gradle.internal.http.connectionTimeout=180000
+          org.gradle.parallel=false
+          org.gradle.vfs.watch=false
+          org.gradle.jvmargs=-Xmx2048m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8
+          EOF
 
       - name: Install dependencies
         run: npm ci
@@ -52,13 +100,46 @@ jobs:
             npx cap add android
           fi
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+
+          if [ -f "android/gradle.properties" ]; then
+            cat << 'EOF' >> android/gradle.properties
+          org.gradle.internal.repository.max.retries=10
+          org.gradle.internal.repository.initial.backoff=2000
+          org.gradle.internal.repository.max.backoff=60000
+          org.gradle.internal.http.socketTimeout=180000
+          org.gradle.internal.http.connectionTimeout=180000
+          systemProp.org.gradle.internal.repository.max.retries=10
+          systemProp.org.gradle.internal.repository.initial.backoff=2000
+          systemProp.org.gradle.internal.repository.max.backoff=60000
+          systemProp.org.gradle.internal.http.socketTimeout=180000
+          systemProp.org.gradle.internal.http.connectionTimeout=180000
+          org.gradle.parallel=false
+          EOF
+          fi
+
+          if [ -f "android/gradle/wrapper/gradle-wrapper.properties" ]; then
+            sed -i 's/networkTimeout=.*/networkTimeout=60000/g' android/gradle/wrapper/gradle-wrapper.properties
+            sed -i 's/retries=.*/retries=10/g' android/gradle/wrapper/gradle-wrapper.properties
+            sed -i 's/retryBackOffMs=.*/retryBackOffMs=2000/g' android/gradle/wrapper/gradle-wrapper.properties
+            sed -i 's/-all.zip/-bin.zip/g' android/gradle/wrapper/gradle-wrapper.properties
+          fi
+
+          if [ -f "android/build.gradle" ]; then
+            sed -i "s|mavenCentral()|maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }\n        mavenCentral()|g" android/build.gradle
+          fi
+
           npx cap sync android
 
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace --no-daemon
+          ./gradlew assembleDebug --stacktrace --no-daemon --no-parallel \
+            -Dorg.gradle.internal.repository.max.retries=10 \
+            -Dorg.gradle.internal.repository.initial.backoff=2000 \
+            -Dorg.gradle.internal.repository.max.backoff=60000 \
+            -Dorg.gradle.internal.http.socketTimeout=180000 \
+            -Dorg.gradle.internal.http.connectionTimeout=180000
 
       - name: Upload downloadable APK
         uses: actions/upload-artifact@v7
