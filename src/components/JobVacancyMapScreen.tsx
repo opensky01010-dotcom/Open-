@@ -48,8 +48,14 @@ import {
   Ban,
   Power,
   Send,
+  Edit3,
+  AlertTriangle,
+  Briefcase,
+  X,
 } from 'lucide-react';
 import { AddWorkshopModal } from './AddWorkshopModal';
+import { submitFraudReport } from '../services/verificationService';
+import { auth } from '../firebase';
 
 interface JobVacancyMapScreenProps {
   jobs: Job[];
@@ -66,6 +72,7 @@ interface JobVacancyMapScreenProps {
   onSelectJob: (job: Job) => void;
   onSelectWorker?: (worker: User) => void;
   onAddWorkshop: (workshop: Workshop) => void;
+  onUpdateWorkshop?: (workshop: Workshop) => void;
   onOpenPostJob?: () => void;
 }
 
@@ -84,6 +91,7 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
   onSelectJob,
   onSelectWorker,
   onAddWorkshop,
+  onUpdateWorkshop,
 }) => {
   const t = getTranslations(language);
   const agriUi = getAgriUiStrings(language);
@@ -97,6 +105,74 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [userLocation, setUserLocation] = useState<string>('Delhi NCR (GPS Active)');
   const [showAddWorkshop, setShowAddWorkshop] = useState<boolean>(false);
+  const [editingWorkshop, setEditingWorkshop] = useState<Workshop | null>(null);
+  const [reportingWorkshop, setReportingWorkshop] = useState<Workshop | null>(null);
+  const [reportReason, setReportReason] = useState<string>('fake_workshop');
+  const [reportDescription, setReportDescription] = useState<string>('');
+  const [reportFeedback, setReportFeedback] = useState<string | null>(null);
+  const [isSubmittingReport, setIsSubmittingReport] = useState<boolean>(false);
+
+  // Workshop Edit fields
+  const [editIsOpen, setEditIsOpen] = useState<boolean>(true);
+  const [editVacancies, setEditVacancies] = useState<number>(0);
+  const [editPhone, setEditPhone] = useState<string>('');
+  const [editOpenTime, setEditOpenTime] = useState<string>('');
+
+  useEffect(() => {
+    if (editingWorkshop) {
+      setEditIsOpen(editingWorkshop.isOpen !== false);
+      setEditVacancies(editingWorkshop.vacancies ?? 0);
+      setEditPhone(editingWorkshop.phone);
+      setEditOpenTime(editingWorkshop.openTime);
+    }
+  }, [editingWorkshop]);
+
+  const handleSaveWorkshopEdit = () => {
+    if (!editingWorkshop) return;
+    const updated: Workshop = {
+      ...editingWorkshop,
+      isOpen: editIsOpen,
+      vacancies: Math.max(0, editVacancies),
+      phone: editPhone.trim() || editingWorkshop.phone,
+      openTime: editOpenTime.trim() || editingWorkshop.openTime,
+    };
+    onUpdateWorkshop?.(updated);
+    setEditingWorkshop(null);
+  };
+
+  const handleReportWorkshop = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportingWorkshop) return;
+    setIsSubmittingReport(true);
+    try {
+      await submitFraudReport({
+        reporterId: viewerId,
+        reporterName: auth.currentUser?.displayName || 'LiveJob User',
+        reporterRole: currentRole,
+        reportType: 'fraud_complaint',
+        targetId: reportingWorkshop.id,
+        targetName: reportingWorkshop.name,
+        reasonCategory: reportReason,
+        description:
+          reportDescription.trim() ||
+          'Reported false, misleading, or duplicate workshop location.',
+      });
+      setReportFeedback(
+        isHi
+          ? '✅ वर्कशॉप के खिलाफ रिपोर्ट दर्ज कर ली गई है। एडमिन द्वारा त्वरित जांच की जाएगी।'
+          : '✅ Workshop report submitted to Admin moderation queue for investigation.'
+      );
+      setTimeout(() => {
+        setReportingWorkshop(null);
+        setReportFeedback(null);
+        setReportDescription('');
+      }, 1800);
+    } catch {
+      setReportFeedback(isHi ? 'रिपोर्ट दर्ज नहीं हो सकी।' : 'Failed to submit report.');
+    } finally {
+      setIsSubmittingReport(false);
+    }
+  };
 
   useEffect(() => {
     setCategoryFilter(initialCategoryFilter);
@@ -460,22 +536,40 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                   );
                 })
               ) : mapMode === 'workshops' ? (
-                filteredWorkshops.map((ws, idx) => (
-                  <div
-                    key={ws.id}
-                    className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
-                    style={{
-                      transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
-                    }}
-                  >
-                    <div className="w-12 h-12 bg-teal-600 rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white animate-pulse">
-                      <Wrench className="w-6 h-6" />
+                filteredWorkshops.map((ws, idx) => {
+                  const isWsOpen = ws.isOpen !== false;
+                  return (
+                    <div
+                      key={ws.id}
+                      className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
+                      style={{
+                        transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
+                      }}
+                      onClick={() => setEditingWorkshop(ws)}
+                    >
+                      <div
+                        className={`w-12 h-12 ${
+                          isWsOpen ? 'bg-teal-600' : 'bg-slate-600'
+                        } rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white animate-pulse relative`}
+                      >
+                        <Wrench className="w-6 h-6" />
+                        {typeof ws.vacancies === 'number' && ws.vacancies > 0 && (
+                          <span className="absolute -top-1 -right-1 bg-amber-500 text-slate-950 font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center border border-white">
+                            {ws.vacancies}
+                          </span>
+                        )}
+                      </div>
+                      <div className="bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mt-1 shadow border border-slate-700 flex items-center gap-1">
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isWsOpen ? 'bg-emerald-400' : 'bg-rose-400'
+                          }`}
+                        />
+                        <span>{ws.name.split(' ')[0]}</span>
+                      </div>
                     </div>
-                    <div className="bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mt-1 shadow border border-slate-700">
-                      {ws.name.split(' ')[0]}
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               ) : (
                 filteredWorkers.map((worker, idx) => {
                   const { allowed } = canEmployerViewWorkerContact(
@@ -558,34 +652,88 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                 );
               })
             ) : mapMode === 'workshops' ? (
-              filteredWorkshops.map((ws) => (
-                <div
-                  key={ws.id}
-                  className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2"
-                >
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <span className="text-[10px] bg-teal-100 text-teal-800 px-2 py-0.5 rounded font-bold uppercase">
-                        🛠️ Workshop &amp; Repair Center
-                      </span>
-                      <h4 className="font-bold text-slate-900 text-sm mt-1">
-                        {language === 'hi' ? ws.nameHi : ws.name}
-                      </h4>
-                      <p className="text-xs text-slate-500">
-                        {ws.address} • ⭐ {ws.rating}
-                      </p>
-                    </div>
-                    <span className="text-xs text-emerald-700 font-bold">Open: {ws.openTime}</span>
-                  </div>
-                  <p className="text-xs text-slate-600">Services: {ws.services.join(', ')}</p>
-                  <a
-                    href={`tel:${ws.phone}`}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 text-white rounded-xl text-xs font-bold"
+              filteredWorkshops.map((ws) => {
+                const isWsOpen = ws.isOpen !== false;
+                return (
+                  <div
+                    key={ws.id}
+                    className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2.5"
                   >
-                    <PhoneCall className="w-3.5 h-3.5" /> {t.call} {ws.ownerName}
-                  </a>
-                </div>
-              ))
+                    <div className="flex justify-between items-start gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] bg-teal-100 text-teal-800 px-2 py-0.5 rounded font-bold uppercase">
+                            🛠️ Workshop &amp; Service Center
+                          </span>
+                          <span
+                            className={`text-[10px] px-2 py-0.5 rounded font-bold ${
+                              isWsOpen
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-rose-100 text-rose-800'
+                            }`}
+                          >
+                            {isWsOpen
+                              ? isHi
+                                ? '🟢 अभी खुला है (Open)'
+                                : '🟢 Open Now'
+                              : isHi
+                              ? '🔴 बंद है (Closed)'
+                              : '🔴 Closed'}
+                          </span>
+                          {typeof ws.vacancies === 'number' && ws.vacancies > 0 && (
+                            <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold flex items-center gap-1">
+                              <Briefcase className="w-3 h-3 text-amber-700" />
+                              {ws.vacancies} {isHi ? 'रिक्तियां उपलब्ध' : 'Jobs Open'}
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="font-bold text-slate-900 text-sm mt-1">
+                          {language === 'hi' ? ws.nameHi : ws.name}
+                        </h4>
+                        <p className="text-xs text-slate-500">
+                          {ws.address} • ⭐ {ws.rating} • {ws.distanceKm} km {isHi ? 'दूरी' : 'away'}
+                        </p>
+                      </div>
+                      <span className="text-xs text-emerald-700 font-bold whitespace-nowrap">
+                        {ws.openTime}
+                      </span>
+                    </div>
+
+                    <p className="text-xs text-slate-600">
+                      <strong>Services:</strong> {ws.services.join(', ')}
+                    </p>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                      <a
+                        href={`tel:${ws.phone}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm"
+                      >
+                        <PhoneCall className="w-3.5 h-3.5" /> {t.call} {ws.ownerName}
+                      </a>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setEditingWorkshop(ws)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition"
+                        >
+                          <Edit3 className="w-3.5 h-3.5 text-slate-600" />
+                          <span>{isHi ? 'अपडेट' : 'Update'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setReportingWorkshop(ws)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold transition"
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
+                          <span>{isHi ? 'फर्जी रिपोर्ट' : 'Report'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
             ) : (
               filteredWorkers.map((worker) => {
                 const { allowed, request } = canEmployerViewWorkerContact(
@@ -659,9 +807,210 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
       {showAddWorkshop && (
         <AddWorkshopModal
           language={language}
+          existingWorkshops={workshops}
           onClose={() => setShowAddWorkshop(false)}
           onAdd={onAddWorkshop}
         />
+      )}
+
+      {/* Workshop Update Modal */}
+      {editingWorkshop && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden border border-slate-200">
+            <div className="bg-gradient-to-r from-emerald-800 to-teal-900 p-4 text-white flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <Edit3 className="w-5 h-5 text-amber-300" />
+                <h3 className="font-bold text-sm">
+                  {isHi ? 'वर्कशॉप स्थिति व नौकरियां अपडेट' : 'Update Workshop & Vacancies'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setEditingWorkshop(null)}
+                className="p-1 hover:bg-white/20 rounded-full"
+              >
+                <X className="w-4 h-4 text-white" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3.5 text-xs">
+              <div>
+                <p className="font-bold text-slate-900 text-sm">{editingWorkshop.name}</p>
+                <p className="text-slate-500 text-[11px]">{editingWorkshop.address}</p>
+              </div>
+
+              {/* Open / Closed Toggle */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isHi ? 'वर्तमान स्थिति (Live Open/Closed)' : 'Current Status'}
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setEditIsOpen(!editIsOpen)}
+                  className={`w-full py-2.5 px-3 rounded-xl font-bold flex items-center justify-center gap-2 transition ${
+                    editIsOpen
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                      : 'bg-rose-600 hover:bg-rose-700 text-white shadow-sm'
+                  }`}
+                >
+                  <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse" />
+                  <span>
+                    {editIsOpen
+                      ? isHi
+                        ? '🟢 अभी खुला है (Open Now)'
+                        : '🟢 Open Now'
+                      : isHi
+                      ? '🔴 बंद है (Closed)'
+                      : '🔴 Closed'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Vacancies count */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1 flex items-center gap-1">
+                  <Briefcase className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>{isHi ? 'उपलब्ध रिक्त पद (Vacancies Count)' : 'Vacant Jobs Count'}</span>
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={editVacancies}
+                  onChange={(e) => setEditVacancies(Number(e.target.value))}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2 text-xs font-bold text-center"
+                />
+              </div>
+
+              {/* Phone */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isHi ? 'संपर्क नंबर (Phone)' : 'Contact Phone'}
+                </label>
+                <input
+                  type="text"
+                  value={editPhone}
+                  onChange={(e) => setEditPhone(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2 text-xs font-semibold"
+                />
+              </div>
+
+              {/* Timing */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isHi ? 'खुले रहने का समय (Timing)' : 'Working Hours'}
+                </label>
+                <input
+                  type="text"
+                  value={editOpenTime}
+                  onChange={(e) => setEditOpenTime(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2 text-xs font-semibold"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingWorkshop(null)}
+                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold"
+                >
+                  {isHi ? 'रद्द करें' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveWorkshopEdit}
+                  className="flex-1 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold shadow"
+                >
+                  {isHi ? 'सेव करें' : 'Save'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Report False/Duplicate Workshop Modal */}
+      {reportingWorkshop && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-sm overflow-hidden border border-rose-200">
+            <div className="bg-gradient-to-r from-rose-700 to-red-800 p-4 text-white flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="w-5 h-5 text-amber-300" />
+                <h3 className="font-bold text-sm">
+                  {isHi ? 'फर्जी / डुप्लिकेट वर्कशॉप रिपोर्ट' : 'Report False / Duplicate Workshop'}
+                </h3>
+              </div>
+              <button
+                onClick={() => setReportingWorkshop(null)}
+                className="p-1 hover:bg-white/20 rounded-full"
+              >
+                <X className="w-4 h-4 text-white" />
+              </button>
+            </div>
+
+            <form onSubmit={handleReportWorkshop} className="p-4 space-y-3 text-xs">
+              <div>
+                <p className="font-bold text-slate-900">{reportingWorkshop.name}</p>
+                <p className="text-slate-500 text-[11px]">{reportingWorkshop.address}</p>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isHi ? 'रिपोर्ट का कारण चुनें *' : 'Reason Category *'}
+                </label>
+                <select
+                  value={reportReason}
+                  onChange={(e) => setReportReason(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2 font-bold"
+                >
+                  <option value="fake_workshop">{isHi ? 'फर्जी / मौजूद नहीं है' : 'Fake / Does not exist'}</option>
+                  <option value="duplicate_workshop">{isHi ? 'डुप्लिकेट प्रविष्टि (Duplicate)' : 'Duplicate workshop'}</option>
+                  <option value="wrong_location">{isHi ? 'गलत लोकेशन या पता' : 'Incorrect location or address'}</option>
+                  <option value="fraud_contact">{isHi ? 'संदिग्ध या धोखाधड़ी संपर्क' : 'Fraudulent / scam contact'}</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  {isHi ? 'विस्तार से विवरण लिखें' : 'Additional Details'}
+                </label>
+                <textarea
+                  rows={3}
+                  value={reportDescription}
+                  onChange={(e) => setReportDescription(e.target.value)}
+                  placeholder={
+                    isHi
+                      ? 'इस पते पर यह वर्कशॉप नहीं है या गलत जानकारी दी गई है...'
+                      : 'Provide details why this workshop is false or duplicate...'
+                  }
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2 text-xs"
+                />
+              </div>
+
+              {reportFeedback && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold text-[11px]">
+                  {reportFeedback}
+                </div>
+              )}
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setReportingWorkshop(null)}
+                  className="flex-1 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl font-bold"
+                >
+                  {isHi ? 'रद्द करें' : 'Cancel'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSubmittingReport}
+                  className="flex-1 py-2 bg-rose-700 hover:bg-rose-800 disabled:opacity-60 text-white rounded-xl font-bold shadow"
+                >
+                  {isSubmittingReport ? '...' : isHi ? 'रिपोर्ट भेजें' : 'Submit Report'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

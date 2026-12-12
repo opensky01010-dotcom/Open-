@@ -10,6 +10,7 @@ import {
   setDoc,
   updateDoc,
   addDoc,
+  deleteDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -21,12 +22,14 @@ import {
   FraudReportRecord,
   FraudReportStatus,
   FraudReportType,
+  GovIdType,
   Language,
   PrivateKycVault,
   VerificationAccountRole,
   VerificationPublicProfile,
   VerificationRequestRecord,
   VerificationStatus,
+  VerificationUiRole,
 } from '../types';
 
 export function maskAadhaarNumber(raw: string): { last4: string; masked: string } | null {
@@ -55,6 +58,57 @@ export function maskPhoneDisplay(phone: string): string {
   const digits = phone.replace(/\D/g, '');
   if (digits.length < 4) return '******';
   return `******${digits.slice(-4)}`;
+}
+
+export function maskGovId(
+  idType: GovIdType,
+  raw: string
+): { type: GovIdType; masked: string } | null {
+  const cleaned = raw.trim();
+  if (!cleaned) return null;
+
+  switch (idType) {
+    case 'aadhaar': {
+      const a = maskAadhaarNumber(cleaned);
+      return a ? { type: 'aadhaar', masked: a.masked } : null;
+    }
+    case 'pan': {
+      const p = maskPanNumber(cleaned);
+      return p ? { type: 'pan', masked: p } : null;
+    }
+    case 'voter_id': {
+      const v = cleaned.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (v.length < 5) return null;
+      const last4 = v.slice(-4);
+      return { type: 'voter_id', masked: `VOTER:XXXXXX${last4}` };
+    }
+    case 'driving_license': {
+      const d = cleaned.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (d.length < 6) return null;
+      const last4 = d.slice(-4);
+      return { type: 'driving_license', masked: `DL:XXXX-${last4}` };
+    }
+    case 'ration_card': {
+      const r = cleaned.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (r.length < 4) return null;
+      const last4 = r.slice(-4);
+      return { type: 'ration_card', masked: `RATION:XXXX-${last4}` };
+    }
+    case 'mnrega_card': {
+      const m = cleaned.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (m.length < 4) return null;
+      const last4 = m.slice(-4);
+      return { type: 'mnrega_card', masked: `MNREGA:XXXX-${last4}` };
+    }
+    case 'business_udyam': {
+      const u = cleaned.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (u.length < 6) return null;
+      const last4 = u.slice(-4);
+      return { type: 'business_udyam', masked: `UDYAM:XX-${last4}` };
+    }
+    default:
+      return null;
+  }
 }
 
 export async function fetchMyVerificationBundle(uid: string): Promise<{
@@ -136,9 +190,12 @@ export async function submitVerificationProfileAndRequest(params: {
   userId: string;
   displayName: string;
   accountRole: VerificationAccountRole;
+  uiRole?: VerificationUiRole;
   phoneInput: string;
   aadhaarRaw?: string;
   panRaw?: string;
+  altGovIdType?: GovIdType;
+  altGovIdRaw?: string;
   businessName?: string;
   businessInfo?: string;
   skillsSummary?: string;
@@ -163,6 +220,10 @@ export async function submitVerificationProfileAndRequest(params: {
 
   const aadhaarInfo = params.aadhaarRaw ? maskAadhaarNumber(params.aadhaarRaw) : null;
   const panMasked = params.panRaw ? maskPanNumber(params.panRaw) : null;
+  const altGovIdResult =
+    params.altGovIdType && params.altGovIdRaw
+      ? maskGovId(params.altGovIdType, params.altGovIdRaw)
+      : null;
   const phoneMasked = maskPhoneDisplay(currentUser.phoneNumber || params.phoneInput || '0000');
 
   const pubRef = doc(db, 'verification_public', params.userId);
@@ -174,11 +235,21 @@ export async function submitVerificationProfileAndRequest(params: {
     ? Boolean((existingPub.data() as VerificationPublicProfile).identityVerified)
     : false;
 
+  const effectiveRole: VerificationAccountRole =
+    params.uiRole === 'workshop_owner' ? 'contractor' : params.accountRole;
+
+  let computedBusinessType = params.businessInfo?.trim() || '';
+  if (params.uiRole === 'workshop_owner' && !computedBusinessType.includes('workshop')) {
+    computedBusinessType = computedBusinessType
+      ? `workshop_owner | ${computedBusinessType}`
+      : 'workshop_owner';
+  }
+
   const cleanDisplayName = params.displayName.trim().slice(0, 100);
   const publicPayload: Record<string, unknown> = {
     userId: params.userId,
     displayName: cleanDisplayName.length >= 2 ? cleanDisplayName : 'LiveJob User',
-    accountRole: params.accountRole,
+    accountRole: effectiveRole,
     mobileVerified: mobileVerifiedByFirebase,
     identityVerified: existingIdentityVerified,
     verificationStatus: 'pending_review',
@@ -190,8 +261,8 @@ export async function submitVerificationProfileAndRequest(params: {
   if (params.businessName?.trim()) {
     publicPayload.businessName = params.businessName.trim().slice(0, 120);
   }
-  if (params.businessInfo?.trim()) {
-    publicPayload.businessType = params.businessInfo.trim().slice(0, 80);
+  if (computedBusinessType) {
+    publicPayload.businessType = computedBusinessType.slice(0, 80);
   }
   if (params.skillsSummary?.trim()) {
     publicPayload.skillsSummary = params.skillsSummary.trim().slice(0, 240);
@@ -219,20 +290,25 @@ export async function submitVerificationProfileAndRequest(params: {
     handleFirestoreError(err, OperationType.GET, `users_private_kyc/${params.userId}`)
   );
 
+  // Masked alternative ID stored safely in businessRegRef (max 64 chars)
+  const safeBusinessRegRef = altGovIdResult
+    ? altGovIdResult.masked.slice(0, 64)
+    : params.businessName?.trim().slice(0, 64);
+
   const kycPayload: Record<string, unknown> = {
     userId: params.userId,
     phoneMasked,
     phoneVerifiedByOtp: mobileVerifiedByFirebase,
     aadhaarLast4: aadhaarInfo ? aadhaarInfo.last4 : '',
     aadhaarMasked: aadhaarInfo ? aadhaarInfo.masked : '',
-    panMasked: panMasked || '',
+    panMasked: panMasked || (altGovIdResult?.type === 'pan' ? altGovIdResult.masked : ''),
     consentAccepted: true,
     consentLanguage: params.language,
     updatedAt: serverTimestamp(),
   };
 
-  if (params.businessName?.trim()) {
-    kycPayload.businessRegRef = params.businessName.trim().slice(0, 64);
+  if (safeBusinessRegRef) {
+    kycPayload.businessRegRef = safeBusinessRegRef;
   }
 
   try {
@@ -248,16 +324,24 @@ export async function submitVerificationProfileAndRequest(params: {
     handleFirestoreError(error, OperationType.WRITE, `users_private_kyc/${params.userId}`);
   }
 
+  // Verification request with combined businessInfo explaining Alt ID or Workshop role
+  let detailedBusinessInfo = computedBusinessType;
+  if (altGovIdResult && altGovIdResult.type !== 'aadhaar' && altGovIdResult.type !== 'pan') {
+    detailedBusinessInfo = detailedBusinessInfo
+      ? `ID: ${altGovIdResult.masked} | ${detailedBusinessInfo}`
+      : `ID: ${altGovIdResult.masked}`;
+  }
+
   // Create Verification Request for Admin Approval
   const reqPayload: Record<string, unknown> = {
     userId: params.userId,
     applicantName: cleanDisplayName.length >= 2 ? cleanDisplayName : 'LiveJob User',
-    applicantRole: params.accountRole,
+    applicantRole: effectiveRole,
     mobileVerified: mobileVerifiedByFirebase,
     hasOptionalAadhaar: Boolean(aadhaarInfo),
     aadhaarMasked: aadhaarInfo ? aadhaarInfo.masked : '',
-    hasOptionalPan: Boolean(panMasked),
-    panMasked: panMasked || '',
+    hasOptionalPan: Boolean(panMasked || altGovIdResult?.type === 'pan'),
+    panMasked: panMasked || (altGovIdResult?.type === 'pan' ? altGovIdResult.masked : ''),
     consentAccepted: true,
     status: 'pending',
     createdAt: serverTimestamp(),
@@ -267,8 +351,8 @@ export async function submitVerificationProfileAndRequest(params: {
   if (params.businessName?.trim()) {
     reqPayload.businessName = params.businessName.trim().slice(0, 120);
   }
-  if (params.businessInfo?.trim()) {
-    reqPayload.businessInfo = params.businessInfo.trim().slice(0, 240);
+  if (detailedBusinessInfo) {
+    reqPayload.businessInfo = detailedBusinessInfo.slice(0, 240);
   }
   if (params.skillsSummary?.trim()) {
     reqPayload.skills = params.skillsSummary.trim().slice(0, 240);
@@ -289,12 +373,12 @@ export async function submitVerificationProfileAndRequest(params: {
     publicProfile: {
       userId: params.userId,
       displayName: cleanDisplayName,
-      accountRole: params.accountRole,
+      accountRole: effectiveRole,
       mobileVerified: mobileVerifiedByFirebase,
       identityVerified: existingIdentityVerified,
       verificationStatus: 'pending_review',
       businessName: params.businessName?.trim() || undefined,
-      businessType: params.businessInfo?.trim() || undefined,
+      businessType: computedBusinessType || undefined,
       skillsSummary: params.skillsSummary?.trim() || undefined,
       experienceYears: params.experienceYears,
       available: params.available,
@@ -302,6 +386,61 @@ export async function submitVerificationProfileAndRequest(params: {
     },
     requestId: createdReqId,
   };
+}
+
+export async function deleteMyKycData(userId: string): Promise<void> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || currentUser.uid !== userId) {
+    throw new Error('Authenticated user session required to delete KYC data.');
+  }
+
+  try {
+    await deleteDoc(doc(db, 'users_private_kyc', userId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, `users_private_kyc/${userId}`);
+  }
+}
+
+export async function adminRequestReVerification(params: {
+  profile: VerificationPublicProfile;
+  reason: string;
+}): Promise<void> {
+  const admin = auth.currentUser;
+  if (!admin || !admin.email) {
+    throw new Error('Admin Firebase login required.');
+  }
+
+  const batch = writeBatch(db);
+  const auditRef = doc(collection(db, 'admin_actions'));
+  const cleanReason = (params.reason.trim() || 'Re-verification required due to document update/expiry').slice(0, 300);
+
+  batch.update(doc(db, 'verification_public', params.profile.userId), {
+    verificationStatus: 're_verification_required',
+    identityVerified: false,
+    adminRemarks: cleanReason,
+    lastAuditActionId: auditRef.id,
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(auditRef, {
+    adminUid: admin.uid,
+    adminEmail: admin.email.slice(0, 120),
+    actionType: 'reject_verification',
+    targetId: params.profile.userId.slice(0, 128),
+    targetName: (params.profile.displayName || 'User').slice(0, 120),
+    reason: `Re-verification requested: ${cleanReason}`.slice(0, 400),
+    createdAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      OperationType.UPDATE,
+      `verification_public/${params.profile.userId}`
+    );
+  }
 }
 
 export async function syncOtpVerifiedToFirestore(

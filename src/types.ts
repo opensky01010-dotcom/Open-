@@ -377,6 +377,12 @@ export interface Workshop {
   openTime: string;
   services: string[];
   verified: boolean;
+  vacancies?: number;
+  isOpen?: boolean;
+  photoUrl?: string;
+  ownerUid?: string;
+  reportedCount?: number;
+  status?: 'active' | 'under_review' | 'closed';
 }
 
 export type TermsRuleCategory =
@@ -423,13 +429,32 @@ export interface ConsentRecord {
 
 export type VerificationAccountRole = 'worker' | 'farmer' | 'contractor' | 'company' | 'homeowner';
 
+export type VerificationUiRole =
+  | 'worker'
+  | 'farmer'
+  | 'contractor'
+  | 'company'
+  | 'homeowner'
+  | 'workshop_owner';
+
+export type GovIdType =
+  | 'aadhaar'
+  | 'pan'
+  | 'voter_id'
+  | 'driving_license'
+  | 'ration_card'
+  | 'mnrega_card'
+  | 'business_udyam';
+
 export type VerificationStatus =
   | 'unverified'
   | 'pending_review'
   | 'approved'
   | 'rejected'
   | 'suspended'
-  | 'blocked';
+  | 'blocked'
+  | 'expired'
+  | 're_verification_required';
 
 export interface VerificationPublicProfile {
   userId: string;
@@ -458,6 +483,8 @@ export interface PrivateKycVault {
   aadhaarMasked?: string;
   panMasked?: string;
   businessRegRef?: string;
+  altGovIdType?: GovIdType;
+  altGovIdMasked?: string;
   consentAccepted: boolean;
   consentLanguage?: string;
   createdAt?: unknown;
@@ -478,6 +505,8 @@ export interface VerificationRequestRecord {
   businessInfo?: string;
   skills?: string;
   experienceYears?: number;
+  altGovIdType?: GovIdType;
+  altGovIdMasked?: string;
   consentAccepted: boolean;
   status: 'pending' | 'approved' | 'rejected';
   adminNote?: string;

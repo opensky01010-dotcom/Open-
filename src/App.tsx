@@ -915,6 +915,9 @@ export default function App() {
             onSelectJob={(j) => setSelectedJob(j)}
             onSelectWorker={(w) => setSelectedWorkerForContact(w)}
             onAddWorkshop={(w) => setWorkshops([w, ...workshops])}
+            onUpdateWorkshop={(updated) =>
+              setWorkshops(workshops.map((w) => (w.id === updated.id ? updated : w)))
+            }
             onOpenPostJob={() => {
               setEditingJob(null);
               setPostAgriMode(currentRole === 'farmer');
