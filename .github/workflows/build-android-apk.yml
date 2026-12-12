@@ -30,7 +30,12 @@ jobs:
       - name: Install dependencies
         run: npm ci --legacy-peer-deps
 
+      - name: Verify TypeScript, Security Audit & Workshop Tests
+        run: npm run lint && npm run test:security:static && npx tsx tests/workshop.functional.test.mjs
+
       - name: Build web app (Vite + PWA)
+        env:
+          VITE_GOOGLE_MAPS_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_API_KEY }}
         run: npm run build
 
       - name: Initialize & sync Capacitor Android project

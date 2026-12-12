@@ -159,6 +159,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
           >
             <option value="worker">👷 Worker ({getAgriUiStrings(language).farmWorkerRoleLabel} / कामगार)</option>
             <option value="farmer">🌾 {getAgriUiStrings(language).farmerRoleLabel}</option>
+            <option value="workshop_owner">🛠️ Workshop Owner (वर्कशॉप / सर्विस सेंटर मालिक)</option>
             <option value="homeowner">🏡 Homeowner (मकान मालिक)</option>
             <option value="contractor">🔨 Contractor (ठेकेदार)</option>
             <option value="company">🏢 Company (कंपनी)</option>

@@ -134,6 +134,8 @@ export const PostJobScreen: React.FC<PostJobScreenProps> = ({
       ? 'Vikram Infra & Construction Pvt Ltd'
       : currentRole === 'contractor'
       ? 'Sunil Sharma Contractors'
+      : currentRole === 'workshop_owner'
+      ? 'Workshop & Service Center'
       : currentRole === 'farmer'
       ? 'Chaudhary Harpal Singh'
       : 'Anil Verma');
@@ -180,6 +182,8 @@ export const PostJobScreen: React.FC<PostJobScreenProps> = ({
         ? 'GSTIN-07AAACV9876G1Z5'
         : currentRole === 'contractor'
         ? 'Contractor Reg #HR-441'
+        : currentRole === 'workshop_owner'
+        ? 'Shop / Udyam Reg'
         : 'Aadhaar Masked')
   );
   const [employerAddress, setEmployerAddress] = useState(
@@ -596,10 +600,12 @@ export const PostJobScreen: React.FC<PostJobScreenProps> = ({
       employerName: employerName.trim(),
       employerRole:
         editingJob?.employerRole ||
-        (currentRole === 'company' ||
-        currentRole === 'contractor' ||
-        currentRole === 'homeowner' ||
-        currentRole === 'farmer'
+        (currentRole === 'workshop_owner'
+          ? 'contractor'
+          : currentRole === 'company' ||
+            currentRole === 'contractor' ||
+            currentRole === 'homeowner' ||
+            currentRole === 'farmer'
           ? currentRole
           : resolvedCategory === 'agriculture'
           ? 'farmer'

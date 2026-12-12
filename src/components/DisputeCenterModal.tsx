@@ -89,6 +89,9 @@ function mapInitialRole(role: UserRole, farmerSubRole?: FarmerSubRole): DisputeP
   if (role === 'farmer') {
     return farmerSubRole === 'farmer_employer' ? 'farmer_employer' : 'farmer_worker';
   }
+  if (role === 'workshop_owner') {
+    return 'contractor';
+  }
   if (role === 'contractor' || role === 'company' || role === 'homeowner') {
     return role;
   }

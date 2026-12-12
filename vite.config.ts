@@ -88,6 +88,22 @@ export default defineConfig(() => {
           enabled: false,
         },
       }),
+      {
+        name: 'serve-project-export-zip',
+        configureServer(server) {
+          server.middlewares.use('/live-job-android-app-export.zip', (_req, res, next) => {
+            const zipPath = path.resolve(import.meta.dirname, 'exports/live-job-android-app-export.zip');
+            if (!fs.existsSync(zipPath)) {
+              return next();
+            }
+            const stat = fs.statSync(zipPath);
+            res.setHeader('Content-Type', 'application/zip');
+            res.setHeader('Content-Disposition', 'attachment; filename="live-job-android-app-export.zip"');
+            res.setHeader('Content-Length', stat.size);
+            fs.createReadStream(zipPath).pipe(res);
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

@@ -242,7 +242,7 @@ service cloud.firestore {
         data.adminEmail is string && data.adminEmail.size() >= 5 && data.adminEmail.size() <= 120 &&
         data.actionType in [
           'approve_verification', 'reject_verification', 'suspend_account',
-          'block_account', 'unblock_account', 'resolve_report', 'remove_job',
+          'block_account', 'unblock_account', 'resolve_report', 'remove_job', 'remove_workshop',
           'dispute_start_review', 'dispute_link_respondent', 'dispute_resolve', 'dispute_reject',
           'dispute_reopen_appeal', 'dispute_uphold_appeal', 'dispute_escalate_authority',
           'dispute_coi_declared', 'dispute_recused', 'dispute_reassigned_neutral',
@@ -631,6 +631,65 @@ service cloud.firestore {
         (!('emergencyContactPhone' in data) || (data.emergencyContactPhone is string && data.emergencyContactPhone.size() <= 32)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
+    }
+
+    function isValidWorkshopCore(data) {
+      return data.keys().hasAll([
+          'workshopId', 'ownerUid', 'ownerName', 'name', 'category',
+          'phone', 'address', 'lat', 'lng', 'isOpen', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workshopId', 'ownerUid', 'ownerName', 'name', 'nameHi',
+          'category', 'phone', 'address', 'lat', 'lng', 'distanceKm',
+          'rating', 'openTime', 'isOpen', 'vacancies', 'availableWorkersCount',
+          'workerSkills', 'services', 'description', 'photoUrl', 'googleMapUrl',
+          'verified', 'status', 'lastAuditActionId', 'createdAtDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.workshopId) &&
+        isValidId(data.ownerUid) &&
+        data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 100 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
+        (!('nameHi' in data) || (data.nameHi is string && data.nameHi.size() >= 2 && data.nameHi.size() <= 140)) &&
+        data.category is string && data.category.size() >= 2 && data.category.size() <= 64 &&
+        data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 32 &&
+        data.address is string && data.address.size() >= 3 && data.address.size() <= 300 &&
+        data.lat is number && data.lat >= -90 && data.lat <= 90 &&
+        data.lng is number && data.lng >= -180 && data.lng <= 180 &&
+        (!(data.lat == 0 && data.lng == 0)) &&
+        data.isOpen is bool &&
+        data.status in ['active', 'under_review', 'closed', 'removed'] &&
+        (!('openTime' in data) || (data.openTime is string && data.openTime.size() <= 80)) &&
+        (!('vacancies' in data) || (data.vacancies is number && data.vacancies >= 0 && data.vacancies <= 200)) &&
+        (!('availableWorkersCount' in data) || (data.availableWorkersCount is number && data.availableWorkersCount >= 0 && data.availableWorkersCount <= 500)) &&
+        (!('workerSkills' in data) || (data.workerSkills is list && data.workerSkills.size() <= 20)) &&
+        (!('services' in data) || (data.services is list && data.services.size() <= 25)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 800)) &&
+        (!('photoUrl' in data) || (
+          data.photoUrl is string &&
+          data.photoUrl.size() <= 500 &&
+          (data.photoUrl == '' || data.photoUrl.matches('^https://.+'))
+        )) &&
+        (!('googleMapUrl' in data) || (
+          data.googleMapUrl is string &&
+          data.googleMapUrl.size() <= 500 &&
+          (data.googleMapUrl == '' || data.googleMapUrl.matches('^https://.+'))
+        )) &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkshopCreate(data) {
+      return isValidWorkshopCore(data) &&
+        data.status == 'active';
+    }
+
+    function isValidWorkshopOwnerUpdate(data) {
+      return isValidWorkshopCore(data) &&
+        data.status in ['active', 'closed'];
     }
 
     function isDisputeParty(disputeDoc) {
@@ -1389,6 +1448,57 @@ service cloud.firestore {
         ]);
       allow delete: if isValidId(jobId) && isVerifiedSession() &&
         existing().employerId == request.auth.uid;
+    }
+
+    // Registered Workshops & Service Centers (Owner-Only Edit/Delete, Worker Create Blocked, Verified Badge Protected, Admin Moderation w/ Audit Log)
+    match /workshops/{workshopId} {
+      allow get: if isValidId(workshopId) && (
+        existing().status in ['active', 'under_review', 'closed'] ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status in ['active', 'under_review', 'closed'] ||
+        (isSignedIn() && existing().ownerUid == request.auth.uid) ||
+        isAdmin();
+      allow create: if isValidId(workshopId) && isVerifiedSession() &&
+        isAllowedEmployerSession() &&
+        incoming().workshopId == workshopId &&
+        incoming().ownerUid == request.auth.uid &&
+        !('lastAuditActionId' in incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isValidWorkshopCreate(incoming()) &&
+        (!('verified' in incoming()) || incoming().verified == false || hasVerifiedEmployerClaim());
+      allow update: if isValidId(workshopId) && isVerifiedSession() &&
+        incoming().workshopId == existing().workshopId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            existing().ownerUid == request.auth.uid &&
+            isAllowedEmployerSession() &&
+            existing().status != 'removed' &&
+            !('lastAuditActionId' in incoming()) &&
+            (!('verified' in incoming()) || incoming().verified == existing().get('verified', false)) &&
+            (!('rating' in incoming()) || incoming().rating == existing().get('rating', 4.8)) &&
+            isValidWorkshopOwnerUpdate(incoming()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'nameHi', 'category', 'ownerName', 'phone', 'address',
+              'lat', 'lng', 'openTime', 'isOpen', 'vacancies',
+              'availableWorkersCount', 'workerSkills', 'services', 'description',
+              'photoUrl', 'googleMapUrl', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            isAdmin() &&
+            incoming().status in ['active', 'under_review', 'closed', 'removed'] &&
+            hasAdminAuditLog(workshopId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verified', 'lastAuditActionId', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(workshopId) && isVerifiedSession() &&
+        existing().ownerUid == request.auth.uid &&
+        existing().status != 'removed';
     }
   }
 }

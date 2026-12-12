@@ -1,4 +1,11 @@
-export type UserRole = 'worker' | 'homeowner' | 'contractor' | 'company' | 'farmer' | 'admin';
+export type UserRole =
+  | 'worker'
+  | 'homeowner'
+  | 'contractor'
+  | 'company'
+  | 'farmer'
+  | 'workshop_owner'
+  | 'admin';
 
 export type Language =
   | 'en'
@@ -378,11 +385,17 @@ export interface Workshop {
   services: string[];
   verified: boolean;
   vacancies?: number;
+  availableWorkersCount?: number;
+  workerSkills?: string[];
+  description?: string;
+  googleMapUrl?: string;
   isOpen?: boolean;
   photoUrl?: string;
   ownerUid?: string;
   reportedCount?: number;
-  status?: 'active' | 'under_review' | 'closed';
+  status?: 'active' | 'under_review' | 'closed' | 'removed';
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type TermsRuleCategory =
@@ -551,6 +564,7 @@ export type AdminAuditActionType =
   | 'unblock_account'
   | 'resolve_report'
   | 'remove_job'
+  | 'remove_workshop'
   | 'dispute_start_review'
   | 'dispute_link_respondent'
   | 'dispute_resolve'

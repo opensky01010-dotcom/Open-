@@ -319,6 +319,23 @@ addCheck(
   'Workplace photos enforce strict JPG/PNG/WEBP/HEIC MIME allowlist, <=10MB size, no unauthenticated downloads/uploads, and owner-only delete.'
 );
 
+addCheck(
+  'PT-17',
+  '8/9. Workshops Owner-Only Edit/Delete, Worker Create Block, GPS Validation & Photo Storage Gate',
+  'Workshops RBAC & GPS',
+  'firestore.rules + storage.rules + workshopService.ts',
+  firestoreRules.includes('function isValidWorkshopCore(data)') &&
+    firestoreRules.includes('!(data.lat == 0 && data.lng == 0)') &&
+    /match \/workshops\/\{workshopId\}[\s\S]*?isAllowedEmployerSession\(\)[\s\S]*?incoming\(\)\.ownerUid == request\.auth\.uid[\s\S]*?existing\(\)\.ownerUid == request\.auth\.uid[\s\S]*?allow delete: if isValidId\(workshopId\) && isVerifiedSession\(\) &&[\s\S]*?existing\(\)\.ownerUid == request\.auth\.uid/.test(
+      firestoreRules
+    ) &&
+    /match \/workshop_photos\/\{workshopId\}\/\{uploaderUid\}\/\{fileName\}[\s\S]*?allow list: if false;[\s\S]*?isEmployerAllowedStorage\(\)[\s\S]*?isValidWorkplacePhotoType\(\)[\s\S]*?allow delete: if isVerifiedSession\(\) && uploaderUid == request\.auth\.uid;/.test(
+      storageRules
+    ) &&
+    firebaseConfig.includes('/workshops/{workshopId}'),
+  'Workshops require verified non-worker auth to create, validate non-zero GPS & HTTPS URLs, lock edit/delete strictly to ownerUid (plus Admin audit-logged moderation), and lock workshop_photos storage.'
+);
+
 // =========================================================================
 // Output Report
 // =========================================================================

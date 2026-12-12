@@ -125,6 +125,25 @@ service firebase.storage {
       allow delete: if isVerifiedSession() && uploaderUid == request.auth.uid;
     }
 
+    // Workshop Photos (Uploaded by Workshop Owners / Service Centers)
+    // - Bucket listing blocked (anti-scraping)
+    // - Strict JPG/PNG/WEBP/HEIC MIME allowlist (SVG blocked), max 10 MB, owner-only delete
+    match /workshop_photos/{workshopId}/{uploaderUid}/{fileName} {
+      allow list: if false;
+      allow get: if isVerifiedSession();
+      allow create: if isVerifiedSession() &&
+        isEmployerAllowedStorage() &&
+        workshopId.matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+        uploaderUid == request.auth.uid &&
+        fileName.matches('^[a-zA-Z0-9._\\-]{1,160}$') &&
+        request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 10 * 1024 * 1024 &&
+        isValidWorkplacePhotoType();
+      allow update: if false;
+      allow delete: if isVerifiedSession() && uploaderUid == request.auth.uid;
+    }
+
     // Explicitly block any private KYC document uploads or reads in Storage
     match /private_kyc/{allFiles=**} {
       allow read, write: if false;

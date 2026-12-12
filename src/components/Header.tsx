@@ -334,6 +334,7 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <option value="worker">👷 Worker (कामगार)</option>
               <option value="farmer">🌾 {getAgriUiStrings(language).farmerRoleLabel}</option>
+              <option value="workshop_owner">🛠️ Workshop Owner (वर्कशॉप मालिक)</option>
               <option value="homeowner">🏡 Homeowner (मकान मालिक)</option>
               <option value="contractor">🔨 Contractor (ठेकेदार)</option>
               <option value="company">🏢 Company (कंपनी)</option>

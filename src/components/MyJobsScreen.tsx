@@ -100,7 +100,8 @@ export const MyJobsScreen: React.FC<MyJobsScreenProps> = ({
     currentRole === 'company' ||
     currentRole === 'contractor' ||
     currentRole === 'homeowner' ||
-    currentRole === 'farmer';
+    currentRole === 'farmer' ||
+    currentRole === 'workshop_owner';
 
   const triggerCheckIn = (job: Job) => {
     if (!onGpsCheckIn) return;

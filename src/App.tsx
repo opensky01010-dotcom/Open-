@@ -29,6 +29,16 @@ import {
   loadLocalPostedJobs,
 } from './services/jobService';
 import {
+  fetchWorkshopsFromFirebase,
+  publishWorkshopToFirebase,
+  updateWorkshopInFirebase,
+  deleteWorkshopFromFirebase,
+  loadLocalDeletedWorkshopIds,
+  loadLocalWorkshops,
+  saveLocalWorkshops,
+} from './services/workshopService';
+import { getWorkshopStrings } from './data/workshopTranslations';
+import {
   loadTermsVersions,
   saveTermsVersions,
   loadConsentRecords,
@@ -77,6 +87,9 @@ import { VerificationCenterModal } from './components/VerificationCenterModal';
 import { FraudReportModal } from './components/FraudReportModal';
 import { DisputeCenterModal } from './components/DisputeCenterModal';
 import { AdminCharterModal } from './components/AdminCharterModal';
+import { WorkshopsScreen } from './components/WorkshopsScreen';
+import { WorkshopDetailModal } from './components/WorkshopDetailModal';
+import { AddWorkshopModal } from './components/AddWorkshopModal';
 
 export default function App() {
   const [currentRole, setRole] = useState<UserRole>('worker');
@@ -102,7 +115,27 @@ export default function App() {
   });
   const [editingJob, setEditingJob] = useState<Job | null>(null);
   const [baseWorkers, setBaseWorkers] = useState<User[]>(MOCK_USERS);
-  const [workshops, setWorkshops] = useState<Workshop[]>(MOCK_WORKSHOPS);
+  const [workshops, setWorkshops] = useState<Workshop[]>(() => {
+    const deleted = new Set(loadLocalDeletedWorkshopIds());
+    const localWs = loadLocalWorkshops();
+    const merged = new Map<string, Workshop>();
+    [...localWs, ...MOCK_WORKSHOPS].forEach((ws) => {
+      if (!deleted.has(ws.id) && ws.status !== 'removed' && !merged.has(ws.id)) {
+        merged.set(ws.id, ws);
+      }
+    });
+    return Array.from(merged.values());
+  });
+  const [selectedWorkshop, setSelectedWorkshop] = useState<Workshop | null>(null);
+  const [editingWorkshopModal, setEditingWorkshopModal] = useState<{
+    open: boolean;
+    workshop: Workshop | null;
+  }>({ open: false, workshop: null });
+  const [mapInitialMode, setMapInitialMode] = useState<
+    'owner_jobs' | 'available_workers' | 'nearby_workers' | 'workshops'
+  >('owner_jobs');
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState<boolean>(false);
+  const [gmpBannerDismissed, setGmpBannerDismissed] = useState<boolean>(false);
   const [appliedJobIds, setAppliedJobIds] = useState<string[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -263,6 +296,35 @@ export default function App() {
     };
   }, [firebaseUser?.uid]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void fetchWorkshopsFromFirebase().then((cloudWorkshops) => {
+      if (cancelled || cloudWorkshops.length === 0) return;
+      const deleted = new Set(loadLocalDeletedWorkshopIds());
+      const localWs = loadLocalWorkshops();
+      setWorkshops((prev) => {
+        const merged = new Map<string, Workshop>();
+        [...cloudWorkshops, ...localWs, ...prev, ...MOCK_WORKSHOPS].forEach((ws) => {
+          if (!deleted.has(ws.id) && ws.status !== 'removed' && !merged.has(ws.id)) {
+            merged.set(ws.id, ws);
+          }
+        });
+        const list = Array.from(merged.values());
+        saveLocalWorkshops(list.filter((w) => !w.id.startsWith('ws_')));
+        return list;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [firebaseUser?.uid]);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   const workers: User[] = baseWorkers.map((w) => ({
     ...w,
     privacy: workerPrivacyMap[w.id] || w.privacy || DEFAULT_WORKER_PRIVACY,
@@ -340,6 +402,8 @@ export default function App() {
   const activeViewerId =
     currentRole === 'farmer'
       ? 'user_farmer_1'
+      : currentRole === 'workshop_owner'
+      ? 'user_ws_owner_1'
       : currentRole === 'company'
       ? 'user_2'
       : currentRole === 'contractor'
@@ -774,10 +838,54 @@ export default function App() {
     setActiveTab('search');
   };
 
+  const handleSaveWorkshop = async (ws: Workshop, isEdit?: boolean) => {
+    const editMode = Boolean(isEdit || workshops.some((item) => item.id === ws.id));
+    const res = editMode
+      ? await updateWorkshopInFirebase(ws)
+      : await publishWorkshopToFirebase(ws);
+
+    setWorkshops((prev) => {
+      const exists = prev.some((item) => item.id === res.workshop.id);
+      return exists
+        ? prev.map((item) => (item.id === res.workshop.id ? res.workshop : item))
+        : [res.workshop, ...prev];
+    });
+    setSelectedWorkshop((prev) => (prev && prev.id === res.workshop.id ? res.workshop : prev));
+    setEditingWorkshopModal({ open: false, workshop: null });
+
+    pushNotification(
+      'system',
+      `${res.workshop.name} (${res.savedToCloud ? 'Cloud' : 'Local'})`,
+      res.workshop.name,
+      language
+    );
+    showToast(
+      res.savedToCloud
+        ? language === 'hi'
+          ? '✅ वर्कशॉप Firebase Firestore और मैप पर सेव हो गई!'
+          : '✅ Workshop saved to Firebase Firestore & Map!'
+        : language === 'hi'
+        ? '✅ वर्कशॉप डिवाइस में सेव होकर मैप व सूची में जुड़ गई!'
+        : '✅ Workshop saved locally and visible on map & list!'
+    );
+  };
+
+  const handleDeleteWorkshop = async (ws: Workshop) => {
+    await deleteWorkshopFromFirebase(ws);
+    setWorkshops((prev) => prev.filter((item) => item.id !== ws.id));
+    if (selectedWorkshop?.id === ws.id) {
+      setSelectedWorkshop(null);
+    }
+    showToast(language === 'hi' ? '🗑️ वर्कशॉप हटा दी गई।' : '🗑️ Workshop removed.');
+  };
+
   const handleBottomNavChange = (tab: string) => {
     setEditingJob(null);
     if (tab === 'post') setPostAgriMode(false);
-    if (tab === 'vacancy_map') setMapCategoryFilter('all');
+    if (tab === 'vacancy_map') {
+      setMapCategoryFilter('all');
+      setMapInitialMode('owner_jobs');
+    }
     if (tab === 'search') setInitialSearchProf('all');
     setActiveTab(tab);
   };
@@ -832,11 +940,25 @@ export default function App() {
         </div>
       )}
 
+      {gmpQuotaExceeded && !gmpBannerDismissed && (
+        <div className="bg-amber-50 border-b border-amber-300 text-amber-950 px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{getWorkshopStrings(language).quotaBannerText}</span>
+          <button
+            type="button"
+            onClick={() => setGmpBannerDismissed(true)}
+            className="px-2 py-0.5 rounded bg-amber-200 hover:bg-amber-300 text-amber-950 font-bold text-[11px]"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-6">
         {activeTab === 'home' && (
           <HomeScreen
             jobs={activeJobs}
             workers={workers}
+            workshops={workshops}
             currentRole={currentRole}
             viewerId={activeViewerId}
             language={language}
@@ -846,6 +968,14 @@ export default function App() {
             onRevokeLocationConsent={handleRevokeLocationConsent}
             onSelectJob={(j) => setSelectedJob(j)}
             onSelectWorker={(w) => setSelectedWorkerForContact(w)}
+            onSelectWorkshop={(ws) => setSelectedWorkshop(ws)}
+            onOpenWorkshopsTab={() => setActiveTab('workshops')}
+            onOpenWorkshopMap={() => {
+              setMapCategoryFilter('all');
+              setMapInitialMode('workshops');
+              setActiveTab('vacancy_map');
+            }}
+            onOpenAddWorkshop={() => setEditingWorkshopModal({ open: true, workshop: null })}
             onSelectProfession={navigateSearchWithProf}
             onOpenEmergencyBroadcast={() => setShowEmergencyBroadcast(true)}
             onOpenHeatmap={() => setShowHeatmapModal(true)}
@@ -880,7 +1010,29 @@ export default function App() {
             }}
             onOpenAgriMap={() => {
               setMapCategoryFilter('agriculture');
+              setMapInitialMode('owner_jobs');
               setActiveTab('vacancy_map');
+            }}
+          />
+        )}
+
+        {activeTab === 'workshops' && (
+          <WorkshopsScreen
+            workshops={workshops}
+            language={language}
+            currentRole={currentRole}
+            firebaseUid={firebaseUser?.uid || null}
+            localOwnerId={activeViewerId}
+            onSelectWorkshop={(ws) => setSelectedWorkshop(ws)}
+            onOpenAddWorkshop={() => setEditingWorkshopModal({ open: true, workshop: null })}
+            onEditWorkshop={(ws) => setEditingWorkshopModal({ open: true, workshop: ws })}
+            onSwitchToOwnerRole={() => {
+              setRole('workshop_owner');
+              showToast(
+                language === 'hi'
+                  ? '🛠️ Workshop Owner भूमिका सक्रिय की गई।'
+                  : '🛠️ Switched to Workshop Owner role.'
+              );
             }}
           />
         )}
@@ -907,17 +1059,20 @@ export default function App() {
             language={language}
             currentRole={currentRole}
             viewerId={activeViewerId}
+            firebaseUid={firebaseUser?.uid || null}
+            localOwnerId={activeViewerId}
             contactRequests={contactRequests}
             workerPrivacy={currentWorkerPrivacy}
             onToggleLocationConsent={handleToggleLocationConsent}
             onRevokeLocationConsent={handleRevokeLocationConsent}
             initialCategoryFilter={mapCategoryFilter}
+            initialMapMode={mapInitialMode}
             onSelectJob={(j) => setSelectedJob(j)}
             onSelectWorker={(w) => setSelectedWorkerForContact(w)}
-            onAddWorkshop={(w) => setWorkshops([w, ...workshops])}
-            onUpdateWorkshop={(updated) =>
-              setWorkshops(workshops.map((w) => (w.id === updated.id ? updated : w)))
-            }
+            onSelectWorkshop={(ws) => setSelectedWorkshop(ws)}
+            onAddWorkshop={(w) => handleSaveWorkshop(w, false)}
+            onUpdateWorkshop={(updated) => handleSaveWorkshop(updated, true)}
+            onDeleteWorkshop={handleDeleteWorkshop}
             onOpenPostJob={() => {
               setEditingJob(null);
               setPostAgriMode(currentRole === 'farmer');
@@ -1149,6 +1304,45 @@ export default function App() {
           onOpenFraudReport={(jobCtx) =>
             setFraudReportTarget({ type: 'fake_job', job: jobCtx })
           }
+        />
+      )}
+
+      {selectedWorkshop && (
+        <WorkshopDetailModal
+          workshop={selectedWorkshop}
+          language={language}
+          currentRole={currentRole}
+          firebaseUid={firebaseUser?.uid || null}
+          localOwnerId={activeViewerId}
+          onClose={() => setSelectedWorkshop(null)}
+          onEdit={(ws) => {
+            setSelectedWorkshop(null);
+            setEditingWorkshopModal({ open: true, workshop: ws });
+          }}
+          onDelete={handleDeleteWorkshop}
+          onChatOwner={(ws) => {
+            setSelectedWorkshop(null);
+            setChatInfo({
+              jobTitle: language === 'hi' ? ws.nameHi : ws.name,
+              employerName: ws.ownerName,
+            });
+          }}
+          onReport={() => {
+            setSelectedWorkshop(null);
+            setFraudReportTarget({ type: 'fraud_complaint' });
+          }}
+        />
+      )}
+
+      {editingWorkshopModal.open && (
+        <AddWorkshopModal
+          language={language}
+          existingWorkshops={workshops}
+          initialWorkshop={editingWorkshopModal.workshop}
+          localOwnerId={activeViewerId}
+          userVerified={Boolean(isCurrentIdentityVerified || isCurrentMobileOtpVerified)}
+          onClose={() => setEditingWorkshopModal({ open: false, workshop: null })}
+          onAdd={handleSaveWorkshop}
         />
       )}
 

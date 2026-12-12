@@ -963,4 +963,166 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
     await assertFails(emp2Storage.ref('workplace_photos/job_emp1/employer1/site.jpg').delete());
     await assertSucceeds(emp1Storage.ref('workplace_photos/job_emp1/employer1/site.jpg').delete());
   });
+
+  // -------------------------------------------------------------------------
+  // ROLE 8: Workshops RBAC, GPS Bounds, Verified Spoofing & Photo Storage
+  // -------------------------------------------------------------------------
+  it('8A. Workshops block workers, block (0,0) GPS and verified spoofing, and restrict edit/delete strictly to ownerUid', async () => {
+    const workerDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const owner1Db = testEnv
+      .authenticatedContext('employer1', { email: 'emp1@example.com', email_verified: true })
+      .firestore();
+    const owner2Db = testEnv
+      .authenticatedContext('employer2', { email: 'emp2@example.com', email_verified: true })
+      .firestore();
+    const publicDb = testEnv.unauthenticatedContext().firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const adminSeedDb = ctx.firestore();
+      const now = firebase.firestore.Timestamp.now();
+      await adminSeedDb.doc('verification_public/worker1').set({
+        userId: 'worker1',
+        displayName: 'Sunil Worker',
+        accountRole: 'worker',
+        mobileVerified: false,
+        identityVerified: false,
+        verificationStatus: 'unverified',
+        available: true,
+        consentAccepted: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    const validWorkshop = {
+      workshopId: 'ws_owner1',
+      ownerUid: 'employer1',
+      ownerName: 'Ramesh Sharma',
+      name: 'Sharma Auto & Tractor Works',
+      nameHi: 'शर्मा ऑटो व ट्रैक्टर वर्कशॉप',
+      category: 'mechanic',
+      phone: '+91 98100 11223',
+      address: 'Sector 62, Noida, UP',
+      lat: 28.6279,
+      lng: 77.3649,
+      isOpen: true,
+      vacancies: 2,
+      availableWorkersCount: 5,
+      workerSkills: ['Engine Overhaul', 'Tractor Repair'],
+      services: ['Engine Repair', 'Brake Service'],
+      verified: false,
+      status: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    // Workers are blocked from creating workshops
+    await assertFails(
+      workerDb.doc('workshops/ws_worker_bad').set({
+        ...validWorkshop,
+        workshopId: 'ws_worker_bad',
+        ownerUid: 'worker1',
+      })
+    );
+
+    // Invalid (0,0) GPS coordinates blocked
+    await assertFails(
+      owner1Db.doc('workshops/ws_bad_gps').set({
+        ...validWorkshop,
+        workshopId: 'ws_bad_gps',
+        lat: 0,
+        lng: 0,
+      })
+    );
+
+    // Verified badge spoofing blocked without Admin verification claim
+    await assertFails(
+      owner1Db.doc('workshops/ws_spoof').set({
+        ...validWorkshop,
+        workshopId: 'ws_spoof',
+        verified: true,
+      })
+    );
+
+    // Owner creates valid workshop
+    await assertSucceeds(owner1Db.doc('workshops/ws_owner1').set(validWorkshop));
+
+    // Public users and workers can read active workshops
+    await assertSucceeds(publicDb.doc('workshops/ws_owner1').get());
+    await assertSucceeds(workerDb.doc('workshops/ws_owner1').get());
+
+    // Another employer or worker cannot edit or delete owner1's workshop
+    await assertFails(
+      owner2Db.doc('workshops/ws_owner1').update({
+        vacancies: 99,
+        updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(workerDb.doc('workshops/ws_owner1').delete());
+    await assertFails(owner2Db.doc('workshops/ws_owner1').delete());
+
+    // Owner can edit vacancies, workers count, and open status
+    await assertSucceeds(
+      owner1Db.doc('workshops/ws_owner1').update({
+        vacancies: 4,
+        availableWorkersCount: 7,
+        isOpen: false,
+        updatedAt: serverTimestamp(),
+      })
+    );
+
+    // Owner can delete own workshop
+    await assertSucceeds(owner1Db.doc('workshops/ws_owner1').delete());
+  });
+
+  it('8B. Workshop Photos enforce MIME allowlist, block workers, and allow owner-only delete', async () => {
+    const workerStorage = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+    const owner1Storage = testEnv
+      .authenticatedContext('employer1', { email: 'emp1@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+    const owner2Storage = testEnv
+      .authenticatedContext('employer2', { email: 'emp2@example.com', email_verified: true })
+      .storage(BUCKET_URL);
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      const now = firebase.firestore.Timestamp.now();
+      await db.doc('verification_public/worker1').set({
+        userId: 'worker1',
+        displayName: 'Worker One',
+        accountRole: 'worker',
+        mobileVerified: false,
+        identityVerified: false,
+        verificationStatus: 'unverified',
+        available: true,
+        consentAccepted: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    });
+
+    const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+
+    await assertFails(
+      workerStorage.ref('workshop_photos/ws_owner1/worker1/shop.png').put(pngBytes, {
+        contentType: 'image/png',
+      })
+    );
+    await assertFails(
+      owner1Storage.ref('workshop_photos/ws_owner1/employer1/shop.svg').put(Buffer.from('<svg/>'), {
+        contentType: 'image/svg+xml',
+      })
+    );
+    await assertSucceeds(
+      owner1Storage.ref('workshop_photos/ws_owner1/employer1/shop.png').put(pngBytes, {
+        contentType: 'image/png',
+      })
+    );
+    await assertFails(owner2Storage.ref('workshop_photos/ws_owner1/employer1/shop.png').delete());
+    await assertSucceeds(owner1Storage.ref('workshop_photos/ws_owner1/employer1/shop.png').delete());
+  });
 });

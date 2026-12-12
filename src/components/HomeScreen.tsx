@@ -1,8 +1,9 @@
 import React from 'react';
-import { ContactRequest, Job, Language, User, UserRole, WorkerPrivacySettings } from '../types';
+import { ContactRequest, Job, Language, User, UserRole, WorkerPrivacySettings, Workshop } from '../types';
 import { PROFESSIONS } from '../data/mockData';
 import { AGRICULTURE_TASKS, getAgriUiStrings } from '../data/agricultureData';
 import { getTranslations, getProfessionLabel } from '../data/translations';
+import { getWorkshopCategoryLabel, getWorkshopStrings } from '../data/workshopTranslations';
 import { getFarmerTermsStrings } from '../data/farmerTermsData';
 import { getLocalizedJob } from '../utils/translateJob';
 import { MapView } from './MapView';
@@ -29,6 +30,7 @@ import {
 interface HomeScreenProps {
   jobs: Job[];
   workers: User[];
+  workshops?: Workshop[];
   currentRole?: UserRole;
   viewerId?: string;
   language: Language;
@@ -38,6 +40,10 @@ interface HomeScreenProps {
   onRevokeLocationConsent?: () => void;
   onSelectJob: (job: Job) => void;
   onSelectWorker?: (worker: User) => void;
+  onSelectWorkshop?: (workshop: Workshop) => void;
+  onOpenWorkshopsTab?: () => void;
+  onOpenWorkshopMap?: () => void;
+  onOpenAddWorkshop?: () => void;
   onNavigateSearchWithProfession?: (profId: string) => void;
   onSelectProfession?: (profId: string) => void;
   onOpenEmergencyBroadcast: () => void;
@@ -58,6 +64,7 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   jobs,
   workers,
+  workshops = [],
   currentRole = 'worker',
   viewerId = 'current_employer',
   language,
@@ -67,6 +74,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onRevokeLocationConsent,
   onSelectJob,
   onSelectWorker,
+  onSelectWorkshop,
+  onOpenWorkshopsTab,
+  onOpenWorkshopMap,
+  onOpenAddWorkshop,
   onNavigateSearchWithProfession,
   onSelectProfession,
   onOpenEmergencyBroadcast,
@@ -85,6 +96,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 }) => {
   const t = getTranslations(language);
   const agriUi = getAgriUiStrings(language);
+  const wsStrings = getWorkshopStrings(language);
   const isHi = language === 'hi';
 
   const getProfessionIcon = (prof: string) => {
@@ -132,14 +144,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onPostJob}
-            className="px-5 py-3 bg-white text-amber-900 hover:bg-amber-50 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shadow-lg flex items-center gap-2 transition flex-shrink-0"
-          >
-            <PlusCircle className="w-4 h-4 text-amber-700" />
-            <span>{isHi ? '➕ नौकरी पोस्ट करें (Post a Job)' : 'Post a Job Now'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 flex-shrink-0">
+            {currentRole === 'workshop_owner' && onOpenAddWorkshop && (
+              <button
+                type="button"
+                onClick={onOpenAddWorkshop}
+                className="px-4 py-3 bg-teal-900 text-white hover:bg-teal-950 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shadow-lg flex items-center gap-1.5 transition"
+              >
+                <Wrench className="w-4 h-4 text-amber-300" />
+                <span>{wsStrings.registerBtn}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onPostJob}
+              className="px-5 py-3 bg-white text-amber-900 hover:bg-amber-50 rounded-xl text-xs sm:text-sm font-black whitespace-nowrap shadow-lg flex items-center gap-2 transition"
+            >
+              <PlusCircle className="w-4 h-4 text-amber-700" />
+              <span>{isHi ? '➕ नौकरी पोस्ट करें (Post a Job)' : 'Post a Job Now'}</span>
+            </button>
+          </div>
         </div>
       )}
 
@@ -326,6 +350,108 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               </span>
             </button>
           ))}
+        </div>
+      </section>
+
+      {/* Dedicated Workshop & Service Center Section Alongside Jobs */}
+      <section className="bg-gradient-to-br from-teal-50 via-cyan-50 to-emerald-50 border border-teal-200 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <div className="p-2.5 bg-teal-700 text-white rounded-xl shadow flex-shrink-0">
+              <Wrench className="w-6 h-6 text-amber-300" />
+            </div>
+            <div>
+              <span className="bg-teal-200 text-teal-950 text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase tracking-wider">
+                🔧 {wsStrings.sectionBadge}
+              </span>
+              <h3 className="font-black text-slate-900 text-base sm:text-lg mt-1">
+                {wsStrings.sectionTitle}
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">{wsStrings.sectionSubtitle}</p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-2 text-xs">
+            {onOpenAddWorkshop && (
+              <button
+                type="button"
+                onClick={onOpenAddWorkshop}
+                className="px-3.5 py-2 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded-xl font-black shadow transition inline-flex items-center gap-1"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>{wsStrings.registerBtn}</span>
+              </button>
+            )}
+            {onOpenWorkshopMap && (
+              <button
+                type="button"
+                onClick={onOpenWorkshopMap}
+                className="px-3.5 py-2 bg-teal-700 hover:bg-teal-800 text-white rounded-xl font-bold shadow transition inline-flex items-center gap-1"
+              >
+                <MapPin className="w-3.5 h-3.5" />
+                <span>{wsStrings.viewMapBtn}</span>
+              </button>
+            )}
+            {onOpenWorkshopsTab && (
+              <button
+                type="button"
+                onClick={onOpenWorkshopsTab}
+                className="px-3.5 py-2 bg-white hover:bg-teal-100 text-teal-900 border border-teal-300 rounded-xl font-bold transition"
+              >
+                {wsStrings.viewAllBtn} →
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {workshops
+            .filter((w) => w.status !== 'removed')
+            .slice(0, 4)
+            .map((ws) => {
+              const isWsOpen = ws.isOpen !== false;
+              return (
+                <div
+                  key={ws.id}
+                  onClick={() => onSelectWorkshop?.(ws)}
+                  className="bg-white rounded-2xl p-3.5 border border-teal-200 hover:border-teal-600 shadow-sm cursor-pointer transition flex flex-col justify-between gap-2"
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-[10px] font-bold bg-teal-100 text-teal-900 px-2 py-0.5 rounded-md truncate">
+                        {getWorkshopCategoryLabel(ws.category, language)}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${
+                          isWsOpen
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-rose-100 text-rose-800'
+                        }`}
+                      >
+                        {isWsOpen ? `🟢 ${wsStrings.openNowLabel}` : `🔴 ${wsStrings.closedLabel}`}
+                      </span>
+                    </div>
+                    <h4 className="font-bold text-slate-900 text-sm mt-1.5 line-clamp-1">
+                      {isHi ? ws.nameHi || ws.name : ws.name}
+                    </h4>
+                    <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-teal-600 flex-shrink-0" />
+                      <span className="truncate">{ws.address}</span> •{' '}
+                      <strong className="text-teal-800">{ws.distanceKm} km</strong>
+                    </p>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
+                    <span className="font-bold text-blue-800 inline-flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5" />
+                      {ws.availableWorkersCount ?? 1} {wsStrings.availableArtisansLabel}
+                    </span>
+                    <span className="text-teal-700 font-bold hover:underline">
+                      {wsStrings.viewProfile} →
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
         </div>
       </section>
 

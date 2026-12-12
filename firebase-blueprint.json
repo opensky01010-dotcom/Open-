@@ -109,6 +109,7 @@
             "unblock_account",
             "resolve_report",
             "remove_job",
+            "remove_workshop",
             "dispute_start_review",
             "dispute_link_respondent",
             "dispute_resolve",
@@ -414,6 +415,41 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["jobId", "employerId", "employerPhone", "createdAt", "updatedAt"]
+    },
+    "Workshop": {
+      "title": "Registered Workshop & Service Center",
+      "description": "Publicly searchable mechanic, electrical, carpentry, plumbing, welding, and tractor workshop listing with owner-only edit/delete, GPS coordinates, available artisans count, open/closed status, and vacancies.",
+      "type": "object",
+      "properties": {
+        "workshopId": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 4, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "nameHi": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "phone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "address": { "type": "string", "minLength": 3, "maxLength": 300 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "rating": { "type": "number" },
+        "openTime": { "type": "string", "maxLength": 80 },
+        "isOpen": { "type": "boolean" },
+        "vacancies": { "type": "number" },
+        "availableWorkersCount": { "type": "number" },
+        "workerSkills": { "type": "array" },
+        "services": { "type": "array" },
+        "description": { "type": "string", "maxLength": 800 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "googleMapUrl": { "type": "string", "maxLength": 500 },
+        "verified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "under_review", "closed", "removed"] },
+        "lastAuditActionId": { "type": "string", "maxLength": 128 },
+        "createdAtDate": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workshopId", "ownerUid", "ownerName", "name", "category", "phone", "address", "lat", "lng", "isOpen", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -484,6 +520,10 @@
     "/jobs_private_contact/{jobId}": {
       "schema": { "$ref": "#/entities/JobPrivateContact" },
       "description": "PII-isolated job contact details accessible to verified signed-in users, job owner, or Admin."
+    },
+    "/workshops/{workshopId}": {
+      "schema": { "$ref": "#/entities/Workshop" },
+      "description": "Registered local repair workshops & service centers with owner-only management, artisan roster count, and GPS map markers."
     }
   }
 }

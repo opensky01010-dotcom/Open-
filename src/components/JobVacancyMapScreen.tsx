@@ -52,8 +52,16 @@ import {
   AlertTriangle,
   Briefcase,
   X,
+  ExternalLink,
 } from 'lucide-react';
 import { AddWorkshopModal } from './AddWorkshopModal';
+import { GoogleWorkshopMap } from './GoogleWorkshopMap';
+import { getWorkshopCategoryLabel, getWorkshopStrings } from '../data/workshopTranslations';
+import {
+  buildWorkshopGoogleMapsUrl,
+  calculateDistanceKm,
+  isWorkshopOwnedByUser,
+} from '../services/workshopService';
 import { submitFraudReport } from '../services/verificationService';
 import { auth } from '../firebase';
 
@@ -64,15 +72,20 @@ interface JobVacancyMapScreenProps {
   language: Language;
   currentRole?: UserRole;
   viewerId?: string;
+  firebaseUid?: string | null;
+  localOwnerId?: string;
   contactRequests?: ContactRequest[];
   workerPrivacy?: WorkerPrivacySettings;
   onToggleLocationConsent?: (allow: boolean) => void;
   onRevokeLocationConsent?: () => void;
   initialCategoryFilter?: 'all' | 'agriculture';
+  initialMapMode?: 'owner_jobs' | 'available_workers' | 'nearby_workers' | 'workshops';
   onSelectJob: (job: Job) => void;
   onSelectWorker?: (worker: User) => void;
-  onAddWorkshop: (workshop: Workshop) => void;
-  onUpdateWorkshop?: (workshop: Workshop) => void;
+  onSelectWorkshop?: (workshop: Workshop) => void;
+  onAddWorkshop: (workshop: Workshop) => Promise<void> | void;
+  onUpdateWorkshop?: (workshop: Workshop) => Promise<void> | void;
+  onDeleteWorkshop?: (workshop: Workshop) => Promise<void> | void;
   onOpenPostJob?: () => void;
 }
 
@@ -83,27 +96,33 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
   language,
   currentRole = 'worker',
   viewerId = 'current_employer',
+  firebaseUid = null,
+  localOwnerId = 'current_employer',
   contactRequests = [],
   workerPrivacy,
   onToggleLocationConsent,
   onRevokeLocationConsent,
   initialCategoryFilter = 'all',
+  initialMapMode = 'owner_jobs',
   onSelectJob,
   onSelectWorker,
+  onSelectWorkshop,
   onAddWorkshop,
   onUpdateWorkshop,
 }) => {
   const t = getTranslations(language);
   const agriUi = getAgriUiStrings(language);
   const privStrings = getPrivacyStrings(language);
+  const wsStrings = getWorkshopStrings(language);
   const isHi = language === 'hi';
-  const [mapMode, setMapMode] = useState<'owner_jobs' | 'available_workers' | 'nearby_workers' | 'workshops'>('owner_jobs');
+  const [mapMode, setMapMode] = useState<'owner_jobs' | 'available_workers' | 'nearby_workers' | 'workshops'>(initialMapMode);
   const [selectedDistance, setSelectedDistance] = useState<number>(25);
   const [categoryFilter, setCategoryFilter] = useState<'all' | 'agriculture'>(initialCategoryFilter);
   const [selectedProfession, setSelectedProfession] = useState<string>('all');
   const [displayStyle, setDisplayStyle] = useState<'map' | 'list'>('map');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [userLocation, setUserLocation] = useState<string>('Delhi NCR (GPS Active)');
+  const [userGpsCoords, setUserGpsCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [showAddWorkshop, setShowAddWorkshop] = useState<boolean>(false);
   const [editingWorkshop, setEditingWorkshop] = useState<Workshop | null>(null);
   const [reportingWorkshop, setReportingWorkshop] = useState<Workshop | null>(null);
@@ -179,6 +198,34 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
     setSelectedProfession('all');
   }, [initialCategoryFilter]);
 
+  useEffect(() => {
+    if (initialMapMode) {
+      setMapMode(initialMapMode);
+    }
+  }, [initialMapMode]);
+
+  const handleLockCurrentLocation = () => {
+    if (typeof navigator !== 'undefined' && navigator.geolocation) {
+      setUserLocation(isHi ? 'GPS खोज रहे हैं...' : 'Locking GPS...');
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const coords = {
+            lat: Number(pos.coords.latitude.toFixed(6)),
+            lng: Number(pos.coords.longitude.toFixed(6)),
+          };
+          setUserGpsCoords(coords);
+          setUserLocation(`GPS (${coords.lat.toFixed(3)}, ${coords.lng.toFixed(3)})`);
+        },
+        () => {
+          setUserLocation('Current GPS Position (Locked)');
+        },
+        { enableHighAccuracy: true, timeout: 7000 }
+      );
+    } else {
+      setUserLocation('Current GPS Position (Locked)');
+    }
+  };
+
   const getProfessionIcon = (prof: string, lightBg = false) => {
     if (isAgricultureProfession(prof)) {
       return <Sprout className={`w-4 h-4 ${lightBg ? 'text-lime-700' : 'text-lime-200'}`} />;
@@ -238,17 +285,27 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
     return matchesProf && matchesSearch && matchesAvail;
   });
 
-  const filteredWorkshops = workshops.filter((ws) => {
-    const q = searchQuery.toLowerCase();
-    const matchesProf = selectedProfession === 'all' || ws.category === selectedProfession;
-    const matchesSearch =
-      ws.name.toLowerCase().includes(q) ||
-      ws.nameHi.toLowerCase().includes(q) ||
-      ws.address.toLowerCase().includes(q) ||
-      ws.services.some((s) => s.toLowerCase().includes(q));
-    const matchesDist = ws.distanceKm <= selectedDistance;
-    return matchesProf && matchesSearch && matchesDist;
-  });
+  const filteredWorkshops = workshops
+    .filter((ws) => ws.status !== 'removed')
+    .map((ws) => ({
+      ...ws,
+      distanceKm: userGpsCoords
+        ? calculateDistanceKm(userGpsCoords.lat, userGpsCoords.lng, ws.lat, ws.lng)
+        : ws.distanceKm,
+    }))
+    .filter((ws) => {
+      const q = searchQuery.toLowerCase();
+      const matchesProf = selectedProfession === 'all' || ws.category === selectedProfession;
+      const matchesSearch =
+        ws.name.toLowerCase().includes(q) ||
+        ws.nameHi.toLowerCase().includes(q) ||
+        ws.address.toLowerCase().includes(q) ||
+        ws.services.some((s) => s.toLowerCase().includes(q)) ||
+        (ws.workerSkills || []).some((s) => s.toLowerCase().includes(q));
+      const matchesDist = ws.distanceKm <= selectedDistance;
+      return matchesProf && matchesSearch && matchesDist;
+    })
+    .sort((a, b) => a.distanceKm - b.distanceKm);
 
   return (
     <div className="bg-white rounded-3xl overflow-hidden shadow-xl border border-slate-200 flex flex-col h-[calc(100vh-140px)] pb-16">
@@ -274,7 +331,7 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
 
         <div className="flex items-center space-x-2">
           <button
-            onClick={() => setUserLocation('Current GPS Position (Locked)')}
+            onClick={handleLockCurrentLocation}
             className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-600 text-white rounded-xl text-xs font-bold transition flex items-center gap-1 shadow"
           >
             <Navigation className="w-3.5 h-3.5 text-emerald-300" />
@@ -501,77 +558,59 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
       {/* Main Content: Map Canvas vs List */}
       <div className="flex-1 relative overflow-hidden bg-slate-950 flex flex-col">
         {displayStyle === 'map' ? (
-          <div className="relative flex-1 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:24px_24px] bg-slate-900 overflow-hidden flex items-center justify-center p-6">
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-30">
-              <div className="w-72 h-72 rounded-full border border-emerald-500 absolute"></div>
-              <div className="w-[450px] h-[450px] rounded-full border border-emerald-500/60 absolute"></div>
+          mapMode === 'workshops' ? (
+            <div className="flex-1 p-2 sm:p-3 bg-slate-900 overflow-y-auto">
+              <GoogleWorkshopMap
+                workshops={filteredWorkshops}
+                language={language}
+                userLocation={userGpsCoords}
+                heightClass="h-[340px] sm:h-[400px]"
+                onSelectWorkshop={(ws) => {
+                  if (onSelectWorkshop) {
+                    onSelectWorkshop(ws);
+                  } else if (isWorkshopOwnedByUser(ws, firebaseUid, localOwnerId, currentRole)) {
+                    setEditingWorkshop(ws);
+                  }
+                }}
+              />
             </div>
+          ) : (
+            <div className="relative flex-1 bg-[radial-gradient(#334155_1px,transparent_1px)] [background-size:24px_24px] bg-slate-900 overflow-hidden flex items-center justify-center p-6">
+              <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-30">
+                <div className="w-72 h-72 rounded-full border border-emerald-500 absolute"></div>
+                <div className="w-[450px] h-[450px] rounded-full border border-emerald-500/60 absolute"></div>
+              </div>
 
-            <div className="absolute inset-0 p-8 flex flex-wrap items-center justify-around overflow-y-auto">
-              {mapMode === 'owner_jobs' ? (
-                filteredJobs.map((job, idx) => {
-                  const isAgriJob =
-                    job.category === 'agriculture' || isAgricultureProfession(job.profession);
-                  return (
-                    <div
-                      key={job.id}
-                      onClick={() => onSelectJob(job)}
-                      className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
-                      style={{
-                        transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
-                      }}
-                    >
+              <div className="absolute inset-0 p-8 flex flex-wrap items-center justify-around overflow-y-auto">
+                {mapMode === 'owner_jobs' ? (
+                  filteredJobs.map((job, idx) => {
+                    const isAgriJob =
+                      job.category === 'agriculture' || isAgricultureProfession(job.profession);
+                    return (
                       <div
-                        className={`w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white animate-bounce ${
-                          isAgriJob ? 'bg-lime-700' : 'bg-emerald-600'
-                        }`}
+                        key={job.id}
+                        onClick={() => onSelectJob(job)}
+                        className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
+                        style={{
+                          transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
+                        }}
                       >
-                        {getProfessionIcon(job.profession, false)}
-                      </div>
-                      <div className="bg-slate-900/90 text-white text-[11px] font-bold px-2 py-0.5 rounded-full mt-1 shadow border border-slate-700">
-                        {isAgriJob ? '🌾 ' : ''}
-                        {getProfessionLabel(job.profession, language)} • ₹{job.salaryDaily}
-                      </div>
-                    </div>
-                  );
-                })
-              ) : mapMode === 'workshops' ? (
-                filteredWorkshops.map((ws, idx) => {
-                  const isWsOpen = ws.isOpen !== false;
-                  return (
-                    <div
-                      key={ws.id}
-                      className="relative group m-3 cursor-pointer animate-fadeIn flex flex-col items-center"
-                      style={{
-                        transform: `translate(${((idx % 3) - 1) * 50}px, ${(Math.floor(idx / 3) - 1) * 35}px)`,
-                      }}
-                      onClick={() => setEditingWorkshop(ws)}
-                    >
-                      <div
-                        className={`w-12 h-12 ${
-                          isWsOpen ? 'bg-teal-600' : 'bg-slate-600'
-                        } rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white animate-pulse relative`}
-                      >
-                        <Wrench className="w-6 h-6" />
-                        {typeof ws.vacancies === 'number' && ws.vacancies > 0 && (
-                          <span className="absolute -top-1 -right-1 bg-amber-500 text-slate-950 font-black text-[9px] w-4 h-4 rounded-full flex items-center justify-center border border-white">
-                            {ws.vacancies}
-                          </span>
-                        )}
-                      </div>
-                      <div className="bg-slate-900/90 text-white text-[10px] font-bold px-2 py-0.5 rounded-full mt-1 shadow border border-slate-700 flex items-center gap-1">
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            isWsOpen ? 'bg-emerald-400' : 'bg-rose-400'
+                        <div
+                          className={`w-12 h-12 rounded-full flex items-center justify-center text-white shadow-lg border-2 border-white animate-bounce ${
+                            isAgriJob ? 'bg-lime-700' : 'bg-emerald-600'
                           }`}
-                        />
-                        <span>{ws.name.split(' ')[0]}</span>
+                        >
+                          {getProfessionIcon(job.profession, false)}
+                        </div>
+                        <div className="bg-slate-900/90 text-white text-[11px] font-bold px-2 py-0.5 rounded-full mt-1 shadow border border-slate-700">
+                          {isAgriJob ? '🌾 ' : ''}
+                          {getProfessionLabel(job.profession, language)} • ₹{job.salaryDaily}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })
-              ) : (
-                filteredWorkers.map((worker, idx) => {
+                    );
+                  })
+                ) : (
+                  filteredWorkers.map((worker, idx) => {
                   const { allowed } = canEmployerViewWorkerContact(
                     worker.id,
                     viewerId,
@@ -602,9 +641,10 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                     </div>
                   );
                 })
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )
         ) : (
           <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50">
             {mapMode === 'owner_jobs' ? (
@@ -677,16 +717,20 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
 
                 {filteredWorkshops.map((ws) => {
                 const isWsOpen = ws.isOpen !== false;
+                const isOwner = isWorkshopOwnedByUser(ws, firebaseUid, localOwnerId, currentRole);
+                const artisans = ws.availableWorkersCount ?? 1;
+                const mapsHref = ws.googleMapUrl || buildWorkshopGoogleMapsUrl(ws.lat, ws.lng, ws.address);
                 return (
                   <div
                     key={ws.id}
-                    className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 space-y-2.5"
+                    onClick={() => onSelectWorkshop?.(ws)}
+                    className="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 hover:border-teal-500 transition cursor-pointer space-y-2.5"
                   >
                     <div className="flex justify-between items-start gap-2">
                       <div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="text-[10px] bg-teal-100 text-teal-800 px-2 py-0.5 rounded font-bold uppercase">
-                            🛠️ Workshop &amp; Service Center
+                            🛠️ {getWorkshopCategoryLabel(ws.category, language)}
                           </span>
                           <span
                             className={`text-[10px] px-2 py-0.5 rounded font-bold ${
@@ -695,18 +739,16 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                                 : 'bg-rose-100 text-rose-800'
                             }`}
                           >
-                            {isWsOpen
-                              ? isHi
-                                ? '🟢 अभी खुला है (Open)'
-                                : '🟢 Open Now'
-                              : isHi
-                              ? '🔴 बंद है (Closed)'
-                              : '🔴 Closed'}
+                            {isWsOpen ? `🟢 ${wsStrings.openNowLabel}` : `🔴 ${wsStrings.closedLabel}`}
+                          </span>
+                          <span className="text-[10px] bg-blue-100 text-blue-900 px-2 py-0.5 rounded font-bold flex items-center gap-1">
+                            <Users className="w-3 h-3 text-blue-700" />
+                            {artisans} {wsStrings.availableArtisansLabel}
                           </span>
                           {typeof ws.vacancies === 'number' && ws.vacancies > 0 && (
                             <span className="text-[10px] bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold flex items-center gap-1">
                               <Briefcase className="w-3 h-3 text-amber-700" />
-                              {ws.vacancies} {isHi ? 'रिक्तियां उपलब्ध' : 'Jobs Open'}
+                              {ws.vacancies} {wsStrings.openVacanciesLabel}
                             </span>
                           )}
                         </div>
@@ -714,7 +756,7 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                           {language === 'hi' ? ws.nameHi : ws.name}
                         </h4>
                         <p className="text-xs text-slate-500">
-                          {ws.address} • ⭐ {ws.rating} • {ws.distanceKm} km {isHi ? 'दूरी' : 'away'}
+                          {ws.address} • ⭐ {ws.rating} • {ws.distanceKm} km
                         </p>
                       </div>
                       <span className="text-xs text-emerald-700 font-bold whitespace-nowrap">
@@ -726,23 +768,39 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                       <strong>Services:</strong> {ws.services.join(', ')}
                     </p>
 
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                      <a
-                        href={`tel:${ws.phone}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm"
-                      >
-                        <PhoneCall className="w-3.5 h-3.5" /> {t.call} {ws.ownerName}
-                      </a>
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <a
+                          href={`tel:${ws.phone.replace(/\s+/g, '')}`}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold shadow-sm"
+                        >
+                          <PhoneCall className="w-3.5 h-3.5" /> {t.call} {ws.ownerName}
+                        </a>
+                        <a
+                          href={mapsHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-800 rounded-xl text-xs font-bold"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>{wsStrings.getDirections}</span>
+                        </a>
+                      </div>
 
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setEditingWorkshop(ws)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition"
-                        >
-                          <Edit3 className="w-3.5 h-3.5 text-slate-600" />
-                          <span>{isHi ? 'अपडेट' : 'Update'}</span>
-                        </button>
+                        {isOwner && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingWorkshop(ws)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition"
+                          >
+                            <Edit3 className="w-3.5 h-3.5 text-slate-600" />
+                            <span>{isHi ? 'अपडेट' : 'Update'}</span>
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -750,7 +808,7 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-xl text-xs font-bold transition"
                         >
                           <AlertTriangle className="w-3.5 h-3.5 text-rose-600" />
-                          <span>{isHi ? 'फर्जी रिपोर्ट' : 'Report'}</span>
+                          <span>{isHi ? 'रिपोर्ट' : 'Report'}</span>
                         </button>
                       </div>
                     </div>
@@ -832,6 +890,8 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
         <AddWorkshopModal
           language={language}
           existingWorkshops={workshops}
+          localOwnerId={localOwnerId}
+          userLocation={userGpsCoords}
           onClose={() => setShowAddWorkshop(false)}
           onAdd={onAddWorkshop}
         />
