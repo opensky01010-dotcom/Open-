@@ -52,7 +52,12 @@ interface JobDetailModalProps {
   signedAgreementId?: string | null;
   onClose: () => void;
   onApply: (jobId: string, note?: string, workerLanguage?: Language) => void;
-  onOpenChat: (jobTitle: string, employerName: string) => void;
+  onOpenChat: (
+    jobTitle: string,
+    employerName: string,
+    employerId?: string,
+    jobId?: string
+  ) => void;
   onOpenVideoInterview: (jobTitle: string) => void;
   onOpenEmergencyHelp?: () => void;
   onOpenComplaint?: (job: Job) => void;
@@ -296,7 +301,9 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
               </div>
               <div className="flex space-x-2">
                 <button
-                  onClick={() => onOpenChat(localizedJob.title, job.employerName)}
+                  onClick={() =>
+                    onOpenChat(localizedJob.title, job.employerName, job.employerId, job.id)
+                  }
                   className="p-2 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-xl transition"
                   title={t.chat}
                 >
@@ -914,7 +921,9 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
         {/* Modal Footer / Apply Button */}
         <div className="p-4 bg-gray-50 border-t border-gray-200 flex gap-3 sticky bottom-0">
           <button
-            onClick={() => onOpenChat(localizedJob.title, job.employerName)}
+            onClick={() =>
+              onOpenChat(localizedJob.title, job.employerName, job.employerId, job.id)
+            }
             className="flex-1 py-3 bg-emerald-100 hover:bg-emerald-200 text-emerald-800 rounded-xl font-bold text-sm transition flex items-center justify-center gap-2"
           >
             <MessageSquare className="w-4 h-4" /> {t.chat}

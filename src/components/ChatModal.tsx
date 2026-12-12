@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Language, ChatMessage } from '../types';
-import { X, Send, Video, Phone, ShieldCheck } from 'lucide-react';
+import { X, Send, Video, ShieldCheck, AlertCircle } from 'lucide-react';
 import { auth } from '../firebase';
 import { getChatRoomId, sendChatMessage, subscribeToChatMessages } from '../services/chatService';
 
@@ -17,25 +17,32 @@ interface ChatModalProps {
 export const ChatModal: React.FC<ChatModalProps> = ({
   jobTitle,
   employerName,
-  employerId = 'employer_default',
-  jobId = 'job_default',
+  employerId = 'employer-default',
+  jobId = 'job-default',
   language,
   onClose,
   onOpenVideo,
 }) => {
+  const isHi = language === 'hi';
   const currentUser = auth.currentUser;
-  const currentUserId = currentUser ? currentUser.uid : 'guest_worker';
-  const recipientId = employerId;
+  const currentUserId = currentUser ? currentUser.uid : 'guest-worker';
+  const recipientId = employerId || 'employer-default';
+  const isSelfChat = Boolean(currentUser && currentUser.uid === recipientId);
+  const isVerifiedAuth = Boolean(
+    currentUser && (currentUser.emailVerified || currentUser.phoneNumber)
+  );
 
   const roomId = getChatRoomId(currentUserId, recipientId, jobId);
 
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [inputText, setInputText] = useState('');
   const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUser || !isVerifiedAuth || isSelfChat) {
       setLoading(false);
       return;
     }
@@ -43,16 +50,14 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       roomId,
       (fetchedMsgs) => {
         if (fetchedMsgs.length === 0) {
-          // Fallback initial greeting if room is brand new
           setMessages([
             {
               id: 'init_welcome',
               senderId: recipientId,
               receiverId: currentUserId,
-              text:
-                language === 'hi'
-                  ? `नमस्ते! ${jobTitle} के लिए बातचीत शुरू हो गई है। आप अपने सवाल पूछ सकते हैं।`
-                  : `Hello! Chat session started for ${jobTitle}. Feel free to ask any questions.`,
+              text: isHi
+                ? `नमस्ते! ${jobTitle} के लिए बातचीत शुरू हो गई है। आप अपने सवाल पूछ सकते हैं।`
+                : `Hello! Chat session started for ${jobTitle}. Feel free to ask any questions.`,
               timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
               date: new Date().toLocaleDateString([], { month: 'short', day: 'numeric' }),
             },
@@ -60,15 +65,21 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         } else {
           setMessages(fetchedMsgs);
         }
+        setChatError(null);
         setLoading(false);
       },
       () => {
+        setChatError(
+          isHi
+            ? 'रियल-टाइम चैट लोड नहीं हो सकी। कृपया अपना नेटवर्क या लॉगिन सत्र जांचें।'
+            : 'Unable to load real-time chat. Please check your connection or verified sign-in.'
+        );
         setLoading(false);
       }
     );
 
     return () => unsubscribe();
-  }, [currentUser, roomId, jobTitle, language, recipientId, currentUserId]);
+  }, [currentUser, isVerifiedAuth, isSelfChat, roomId, jobTitle, isHi, recipientId, currentUserId]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -76,30 +87,45 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim()) return;
+    const trimmed = inputText.trim();
+    if (!trimmed || sending) return;
 
-    const textToSend = inputText;
-    setInputText('');
+    setChatError(null);
+    if (!currentUser || !isVerifiedAuth) {
+      setChatError(
+        isHi
+          ? 'संदेश भेजने के लिए कृपया सत्यापित Google या मोबाइल OTP अकाउंट से लॉगिन करें।'
+          : 'Please sign in with a verified Google or mobile OTP account to send messages.'
+      );
+      return;
+    }
+    if (isSelfChat) {
+      setChatError(
+        isHi
+          ? 'आप अपने ही अकाउंट से चैट नहीं कर सकते।'
+          : 'You cannot send chat messages to your own account.'
+      );
+      return;
+    }
 
+    setSending(true);
     try {
       await sendChatMessage({
         roomId,
         recipientId,
         recipientName: employerName,
         jobTitle,
-        text: textToSend,
+        text: trimmed,
       });
+      setInputText('');
     } catch {
-      // Fallback local optimistic append if offline or unauthenticated
-      const optimisticMsg: ChatMessage = {
-        id: `opt_${Date.now()}`,
-        senderId: currentUserId,
-        receiverId: recipientId,
-        text: textToSend,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        date: new Date().toLocaleDateString([], { month: 'short', day: 'numeric' }),
-      };
-      setMessages((prev) => [...prev, optimisticMsg]);
+      setChatError(
+        isHi
+          ? 'संदेश भेजा नहीं जा सका। कृपया इंटरनेट व लॉगिन स्थिति जांचकर पुनः प्रयास करें।'
+          : 'Failed to send message. Check your network/sign-in status and try again.'
+      );
+    } finally {
+      setSending(false);
     }
   };
 
@@ -110,7 +136,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         <div className="bg-emerald-700 text-white p-4 flex justify-between items-center">
           <div className="flex items-center space-x-3">
             <div className="w-10 h-10 rounded-full bg-white text-emerald-800 font-bold flex items-center justify-center">
-              {employerName.charAt(0)}
+              {(employerName || 'U').charAt(0)}
             </div>
             <div>
               <h4 className="font-bold text-sm flex items-center gap-1">
@@ -121,6 +147,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           </div>
           <div className="flex items-center space-x-2">
             <button
+              type="button"
               onClick={onOpenVideo}
               className="p-2 bg-emerald-800 hover:bg-emerald-900 rounded-xl text-white transition"
               title="Video Interview"
@@ -128,6 +155,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
               <Video className="w-4 h-4" />
             </button>
             <button
+              type="button"
               onClick={onClose}
               className="p-2 bg-emerald-800 hover:bg-emerald-900 rounded-xl text-white transition"
             >
@@ -136,11 +164,39 @@ export const ChatModal: React.FC<ChatModalProps> = ({
           </div>
         </div>
 
+        {/* Auth / Self-Chat / Error Notice */}
+        {(!currentUser || !isVerifiedAuth) && (
+          <div className="bg-amber-50 border-b border-amber-200 px-3.5 py-2 text-[11px] text-amber-900 font-semibold flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>
+              {isHi
+                ? 'रियल-टाइम चैट के लिए सत्यापित Google या मोबाइल OTP लॉगिन आवश्यक है।'
+                : 'Verified Google or mobile OTP sign-in is required for live chat.'}
+            </span>
+          </div>
+        )}
+        {isSelfChat && (
+          <div className="bg-blue-50 border-b border-blue-200 px-3.5 py-2 text-[11px] text-blue-900 font-semibold flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>
+              {isHi
+                ? 'यह आपकी अपनी पोस्ट है — किसी अन्य यूजर के लिए चैट खुली रहेगी।'
+                : 'This is your own listing — other verified users can message you here.'}
+            </span>
+          </div>
+        )}
+        {chatError && (
+          <div className="bg-rose-50 border-b border-rose-200 px-3.5 py-2 text-[11px] text-rose-800 font-semibold flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
+            <span>{chatError}</span>
+          </div>
+        )}
+
         {/* Messages Body */}
         <div className="flex-1 p-4 overflow-y-auto space-y-3 bg-slate-50">
           {loading ? (
             <div className="text-center py-10 text-xs text-slate-400">
-              {language === 'hi' ? 'चैट लोड हो रही है...' : 'Loading chat messages...'}
+              {isHi ? 'चैट लोड हो रही है...' : 'Loading chat messages...'}
             </div>
           ) : (
             messages.map((m) => {
@@ -172,17 +228,20 @@ export const ChatModal: React.FC<ChatModalProps> = ({
         </div>
 
         {/* Input Bar */}
-        <form onSubmit={handleSend} className="p-3 bg-white border-t border-slate-200 flex gap-2">
+        <form onSubmit={(e) => void handleSend(e)} className="p-3 bg-white border-t border-slate-200 flex gap-2">
           <input
             type="text"
+            maxLength={1000}
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder={language === 'hi' ? 'संदेश लिखें (Text, Date, Time)...' : 'Type message...'}
-            className="flex-1 bg-slate-100 px-3.5 py-2.5 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600 text-slate-900"
+            disabled={sending || isSelfChat}
+            placeholder={isHi ? 'संदेश लिखें (Text, Date, Time)...' : 'Type message...'}
+            className="flex-1 bg-slate-100 px-3.5 py-2.5 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-emerald-600 text-slate-900 disabled:opacity-60"
           />
           <button
             type="submit"
-            className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold flex items-center justify-center transition"
+            disabled={sending || isSelfChat || !inputText.trim()}
+            className="px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-xl font-bold flex items-center justify-center transition"
           >
             <Send className="w-4 h-4" />
           </button>

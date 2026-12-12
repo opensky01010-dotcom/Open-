@@ -98,7 +98,9 @@ export async function testConnection(): Promise<ConnectionCheckResult> {
   }
 }
 
-void testConnection();
+if (typeof window !== 'undefined') {
+  void testConnection();
+}
 
 export {
   RecaptchaVerifier,

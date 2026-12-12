@@ -4,6 +4,7 @@ import { getWorkshopCategoryLabel, getWorkshopStrings } from '../data/workshopTr
 import {
   buildWorkshopGoogleMapsUrl,
   isWorkshopOwnedByUser,
+  sanitizeHttpsUrl,
 } from '../services/workshopService';
 import {
   X,
@@ -53,6 +54,7 @@ export const WorkshopDetailModal: React.FC<WorkshopDetailModalProps> = ({
   const [imgFailed, setImgFailed] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const isOwner = isWorkshopOwnedByUser(
     workshop,
@@ -63,16 +65,30 @@ export const WorkshopDetailModal: React.FC<WorkshopDetailModalProps> = ({
   const isOpen = workshop.isOpen !== false;
   const displayName = isHi ? workshop.nameHi || workshop.name : workshop.name;
   const directionsUrl =
-    workshop.googleMapUrl ||
+    sanitizeHttpsUrl(workshop.googleMapUrl) ||
     buildWorkshopGoogleMapsUrl(workshop.lat, workshop.lng, workshop.address);
+  const safePhotoSrc = (() => {
+    const raw = (workshop.photoUrl || '').trim();
+    if (!raw) return '';
+    if (/^https:\/\/[^\s]+$/i.test(raw)) return raw;
+    if (/^data:image\/(png|jpeg|jpg|webp|heic|heif);base64,[A-Za-z0-9+/=]+$/i.test(raw)) {
+      return raw;
+    }
+    return '';
+  })();
+  const cleanTelPhone = (workshop.phone || '').replace(/[^0-9+]/g, '');
+  const hasValidPhone = cleanTelPhone.replace(/\D/g, '').length >= 6;
   const artisansCount = workshop.availableWorkersCount ?? 1;
 
   const handleConfirmDelete = async () => {
     if (!onDelete) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       await onDelete(workshop);
       onClose();
+    } catch {
+      setDeleteError(isHi ? 'वर्कशॉप हटाई नहीं जा सकी।' : 'Could not delete workshop.');
     } finally {
       setDeleting(false);
     }
@@ -83,9 +99,9 @@ export const WorkshopDetailModal: React.FC<WorkshopDetailModalProps> = ({
       <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] overflow-hidden flex flex-col border border-slate-200">
         {/* Top Cover Photo or Styled Graphic Header */}
         <div className="relative h-44 bg-gradient-to-br from-emerald-800 via-teal-800 to-slate-900 flex-shrink-0">
-          {workshop.photoUrl && !imgFailed ? (
+          {safePhotoSrc && !imgFailed ? (
             <img
-              src={workshop.photoUrl}
+              src={safePhotoSrc}
               alt={displayName}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
@@ -247,13 +263,20 @@ export const WorkshopDetailModal: React.FC<WorkshopDetailModalProps> = ({
 
           {/* Primary Contact & Google Maps Directions Buttons */}
           <div className="grid grid-cols-2 gap-2.5 pt-1">
-            <a
-              href={`tel:${workshop.phone.replace(/\s+/g, '')}`}
-              className="py-3 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold flex items-center justify-center gap-1.5 shadow transition"
-            >
-              <PhoneCall className="w-4 h-4" />
-              <span>{wsStrings.callWorkshop}</span>
-            </a>
+            {hasValidPhone ? (
+              <a
+                href={`tel:${cleanTelPhone}`}
+                className="py-3 px-3 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl font-bold flex items-center justify-center gap-1.5 shadow transition"
+              >
+                <PhoneCall className="w-4 h-4" />
+                <span>{wsStrings.callWorkshop}</span>
+              </a>
+            ) : (
+              <span className="py-3 px-3 bg-slate-200 text-slate-600 rounded-xl font-bold flex items-center justify-center gap-1.5 cursor-not-allowed">
+                <PhoneCall className="w-4 h-4" />
+                <span>{isHi ? 'फोन उपलब्ध नहीं' : 'Phone Unavailable'}</span>
+              </span>
+            )}
             <a
               href={directionsUrl}
               target="_blank"
@@ -295,6 +318,7 @@ export const WorkshopDetailModal: React.FC<WorkshopDetailModalProps> = ({
               {confirmDelete ? (
                 <div className="bg-rose-50 border border-rose-300 rounded-2xl p-3 space-y-2">
                   <p className="font-bold text-rose-900">{wsStrings.confirmDeleteText}</p>
+                  {deleteError && <p className="text-rose-700 font-semibold">{deleteError}</p>}
                   <div className="flex gap-2">
                     <button
                       type="button"

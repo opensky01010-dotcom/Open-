@@ -51,7 +51,7 @@ jobs:
       - name: Run Workshop & 22-Language Functional Tests
         run: npx tsx tests/workshop.functional.test.mjs
 
-      - name: Run Live Firebase Emulator Security Suite (18 Penetration Tests)
+      - name: Run Live Firebase Emulator Security Suite (21 Penetration Tests)
         run: firebase emulators:exec --project demo-strong-alcove-9drm3 --only auth,firestore,storage "node scripts/run_ci_emulator_report.mjs"
 
       - name: Upload Security Test JSON Report

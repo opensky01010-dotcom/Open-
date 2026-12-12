@@ -769,6 +769,16 @@ export const PostJobScreen: React.FC<PostJobScreenProps> = ({
         isEdit: Boolean(editingJob),
         savedToCloud: result.savedToCloud,
       });
+    } catch (err) {
+      setSaveFeedback({
+        message:
+          err instanceof Error
+            ? err.message
+            : isHi
+            ? 'जॉब सेव करने में समस्या आई। कृपया पुनः प्रयास करें।'
+            : 'Failed to save job posting. Please try again.',
+        cloud: false,
+      });
     } finally {
       setSubmitting(false);
     }

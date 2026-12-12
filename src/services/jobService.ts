@@ -158,7 +158,11 @@ function buildPublicFirestoreJobDoc(job: Job, employerUid: string, isCreate: boo
     status: job.status === 'closed' ? 'closed' : 'open',
     category: job.category === 'agriculture' ? 'agriculture' : 'general',
     title: cleanTitle.length >= 3 ? cleanTitle : 'Job Vacancy',
-    titleHi: clip(job.titleHi || job.title, 140) || 'काम की आवश्यकता',
+    titleHi: (() => {
+      const th = clip(job.titleHi || job.title, 140);
+      if (th.length >= 3) return th;
+      return cleanTitle.length >= 3 ? cleanTitle : 'काम की आवश्यकता';
+    })(),
     profession: cleanProfession.length >= 2 ? cleanProfession : 'helper',
     skillType: job.skillType || 'skilled',
     salaryDaily: Math.max(0, Math.min(1000000, Number(job.salaryDaily) || 0)),
@@ -395,6 +399,9 @@ export async function updateJobInFirebase(job: Job): Promise<JobSaveResult> {
         : {}),
       ...(typeof existingData.createdAtDate === 'string'
         ? { createdAtDate: existingData.createdAtDate }
+        : {}),
+      ...(typeof existingData.lastAuditActionId === 'string' && existingData.lastAuditActionId
+        ? { lastAuditActionId: existingData.lastAuditActionId }
         : {}),
       createdAt: existingCreatedAt,
     };

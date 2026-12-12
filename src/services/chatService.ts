@@ -11,9 +11,23 @@ import {
 import { db, auth, handleFirestoreError, OperationType } from '../firebase';
 import { ChatMessage } from '../types';
 
+function cleanParticipantSegment(raw: string, fallback: string): string {
+  const cleaned = String(raw || '')
+    .replace(/[^a-zA-Z0-9-]/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, 64);
+  return cleaned.length >= 2 ? cleaned : fallback;
+}
+
 export function getChatRoomId(userAId: string, userBId: string, jobId?: string): string {
-  const sorted = [userAId, userBId].sort();
-  return jobId ? `${sorted[0]}_${sorted[1]}_${jobId}` : `${sorted[0]}_${sorted[1]}`;
+  const segA = cleanParticipantSegment(userAId, 'usera');
+  const segB = cleanParticipantSegment(userBId, 'userb');
+  const sorted = [segA, segB].sort();
+  if (!jobId) return `${sorted[0]}_${sorted[1]}`;
+  const cleanJobId = String(jobId)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 56);
+  return cleanJobId ? `${sorted[0]}_${sorted[1]}_${cleanJobId}`.slice(0, 192) : `${sorted[0]}_${sorted[1]}`;
 }
 
 export async function sendChatMessage(params: {
@@ -26,14 +40,22 @@ export async function sendChatMessage(params: {
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in required to send chat messages.');
 
+  const cleanRecipientId = cleanParticipantSegment(params.recipientId, '');
+  if (!cleanRecipientId) {
+    throw new Error('Recipient ID is missing.');
+  }
+  if (cleanRecipientId === user.uid) {
+    throw new Error('Cannot send chat messages to your own account.');
+  }
+
   const cleanText = params.text.trim().slice(0, 1000);
   if (!cleanText) return;
 
   const msgPayload = {
-    roomId: params.roomId,
+    roomId: params.roomId.slice(0, 192),
     senderId: user.uid,
-    senderName: user.displayName || user.email || 'User',
-    receiverId: params.recipientId.trim().slice(0, 128),
+    senderName: (user.displayName || user.email || 'User').trim().slice(0, 100),
+    receiverId: cleanRecipientId.slice(0, 128),
     jobTitle: params.jobTitle.trim().slice(0, 120),
     text: cleanText,
     createdAt: serverTimestamp(),

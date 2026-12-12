@@ -121,7 +121,7 @@ service cloud.firestore {
         data.accountRole in ['worker', 'farmer', 'contractor', 'company', 'homeowner'] &&
         data.mobileVerified is bool &&
         data.identityVerified is bool &&
-        data.verificationStatus in ['unverified', 'pending_review', 'approved', 'rejected', 'suspended', 'blocked'] &&
+        data.verificationStatus in ['unverified', 'pending_review', 'approved', 'rejected', 'suspended', 'blocked', 're_verification_required'] &&
         (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 120)) &&
         (!('businessType' in data) || (data.businessType is string && data.businessType.size() <= 80)) &&
         (!('skillsSummary' in data) || (data.skillsSummary is string && data.skillsSummary.size() <= 240)) &&
@@ -555,18 +555,11 @@ service cloud.firestore {
     }
 
     function isValidJobUpdate(data) {
-      return data.status in ['open', 'closed'] &&
-        data.vacancies is number && data.vacancies >= 1 && data.vacancies <= 10000 &&
-        data.filledVacancies is number && data.filledVacancies >= 0 && data.filledVacancies <= data.vacancies &&
-        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
-        data.salaryDaily is number && data.salaryDaily >= 0 && data.salaryDaily <= 1000000 &&
-        data.salaryMonthly is number && data.salaryMonthly >= 0 && data.salaryMonthly <= 10000000 &&
-        (!('description' in data) || (data.description is string && data.description.size() <= 1500)) &&
-        (!('safetyDetails' in data) || (
-          data.safetyDetails is map &&
-          !('emergencyContactPhone' in data.safetyDetails) &&
-          !('emergencyContactName' in data.safetyDetails)
-        ));
+      return isValidJobCore(data) &&
+        data.status in ['open', 'closed'] &&
+        (!('titleHi' in data) || (data.titleHi is string && data.titleHi.size() >= 3 && data.titleHi.size() <= 140)) &&
+        (!('salaryWeekly' in data) || (data.salaryWeekly is number && data.salaryWeekly >= 0 && data.salaryWeekly <= 5000000)) &&
+        (!('salaryHourly' in data) || (data.salaryHourly is number && data.salaryHourly >= 0 && data.salaryHourly <= 100000));
     }
 
     function isAllowedEmployerProfile(data) {
@@ -621,8 +614,8 @@ service cloud.firestore {
         (!('openTime' in data) || (data.openTime is string && data.openTime.size() <= 80)) &&
         (!('vacancies' in data) || (data.vacancies is number && data.vacancies >= 0 && data.vacancies <= 200)) &&
         (!('availableWorkersCount' in data) || (data.availableWorkersCount is number && data.availableWorkersCount >= 0 && data.availableWorkersCount <= 500)) &&
-        (!('workerSkills' in data) || (data.workerSkills is list && data.workerSkills.size() <= 20)) &&
-        (!('services' in data) || (data.services is list && data.services.size() <= 25)) &&
+        (!('workerSkills' in data) || (data.workerSkills is list && data.workerSkills.size() <= 20 && (data.workerSkills.size() == 0 || data.workerSkills[0] is string))) &&
+        (!('services' in data) || (data.services is list && data.services.size() <= 25 && (data.services.size() == 0 || data.services[0] is string))) &&
         (!('description' in data) || (data.description is string && data.description.size() <= 800)) &&
         (!('photoUrl' in data) || (
           data.photoUrl is string &&
@@ -1262,26 +1255,24 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Real-Time Chat System Rules (Verified participants only; strict field schema and message immutability)
+    function isChatUidInRoom(roomId, uid) {
+      return roomId.matches('^' + uid + '_.*') ||
+        roomId.matches('^[^_]+_' + uid + '$') ||
+        roomId.matches('^[^_]+_' + uid + '_.*');
+    }
+
+    // Real-Time Chat System Rules (Verified participants only; strict positional participant check & message immutability)
     match /chats/{roomId}/messages/{msgId} {
-      allow get: if isValidRoomId(roomId) && isValidId(msgId) && isVerifiedSession() && (
-        roomId.matches('^' + request.auth.uid + '_.*') ||
-        roomId.matches('.*_' + request.auth.uid + '$') ||
-        roomId.matches('.*_' + request.auth.uid + '_.*')
-      );
-      allow list: if isValidRoomId(roomId) && isVerifiedSession() && (
-        roomId.matches('^' + request.auth.uid + '_.*') ||
-        roomId.matches('.*_' + request.auth.uid + '$') ||
-        roomId.matches('.*_' + request.auth.uid + '_.*')
-      );
+      allow get: if isValidRoomId(roomId) && isValidId(msgId) && isVerifiedSession() &&
+        isChatUidInRoom(roomId, request.auth.uid);
+      allow list: if isValidRoomId(roomId) && isVerifiedSession() &&
+        isChatUidInRoom(roomId, request.auth.uid);
       allow create: if isValidRoomId(roomId) && isValidId(msgId) && isVerifiedSession() &&
         isValidChatMessage(incoming()) &&
         incoming().roomId == roomId &&
-        incoming().createdAt == request.time && (
-          roomId.matches('^' + request.auth.uid + '_.*') ||
-          roomId.matches('.*_' + request.auth.uid + '$') ||
-          roomId.matches('.*_' + request.auth.uid + '_.*')
-        );
+        incoming().createdAt == request.time &&
+        isChatUidInRoom(roomId, request.auth.uid) &&
+        isChatUidInRoom(roomId, incoming().receiverId);
       allow update, delete: if false;
     }
 

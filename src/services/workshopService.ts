@@ -205,7 +205,11 @@ function buildFirestoreWorkshopPayload(
     ownerUid: sanitizeId(ownerUid, 'owner'),
     ownerName: cleanOwner.length >= 2 ? cleanOwner : 'Workshop Owner',
     name: cleanName.length >= 2 ? cleanName : 'Local Workshop',
-    nameHi: clip(ws.nameHi || cleanName, 140) || 'स्थानीय वर्कशॉप',
+    nameHi: (() => {
+      const nh = clip(ws.nameHi || cleanName, 140);
+      if (nh.length >= 2) return nh;
+      return cleanName.length >= 2 ? cleanName : 'स्थानीय वर्कशॉप';
+    })(),
     category: clip(ws.category || 'mechanic', 64),
     phone: cleanPhone.length >= 6 ? cleanPhone : '+91 0000000000',
     address: cleanAddress.length >= 3 ? cleanAddress : 'India',
@@ -386,6 +390,9 @@ export async function updateWorkshopInFirebase(
       createdAt: existingData.createdAt,
       ...(typeof existingData.createdAtDate === 'string'
         ? { createdAtDate: existingData.createdAtDate }
+        : {}),
+      ...(typeof existingData.lastAuditActionId === 'string' && existingData.lastAuditActionId
+        ? { lastAuditActionId: existingData.lastAuditActionId }
         : {}),
     };
     await setDoc(wsRef, payload);

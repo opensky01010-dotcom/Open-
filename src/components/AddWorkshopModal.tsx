@@ -132,6 +132,7 @@ export const AddWorkshopModal: React.FC<AddWorkshopModalProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Photo upload failed.');
     } finally {
       setUploadingPhoto(false);
+      e.target.value = '';
     }
   };
 
@@ -189,17 +190,28 @@ export const AddWorkshopModal: React.FC<AddWorkshopModalProps> = ({
         calculateDistanceKm(28.6139, 77.209, parsedLat, parsedLng);
 
     const trimmedPhoto = photoUrl.trim();
-    const safePhoto =
-      trimmedPhoto.startsWith('https://') || trimmedPhoto.startsWith('data:image/')
-        ? trimmedPhoto
-        : undefined;
+    if (
+      trimmedPhoto &&
+      !/^https:\/\/[^\s]+$/i.test(trimmedPhoto) &&
+      !/^data:image\/(png|jpeg|jpg|webp|heic|heif);base64,[A-Za-z0-9+/=]+$/i.test(trimmedPhoto)
+    ) {
+      setErrorMsg(
+        isHi
+          ? 'फोटो URL केवल सुरक्षित https:// लिंक या अपलोड की गई इमेज होनी चाहिए।'
+          : 'Photo URL must be a valid https:// link or uploaded raster photo.'
+      );
+      return;
+    }
+    const safePhoto = trimmedPhoto || undefined;
+    const cleanNameHi = nameHi.trim();
+    const cleanOwnerName = ownerName.trim();
 
     const savedWorkshop: Workshop = {
       id: draftId,
       name: cleanName,
-      nameHi: nameHi.trim() || cleanName,
+      nameHi: cleanNameHi.length >= 2 ? cleanNameHi : cleanName,
       category,
-      ownerName: ownerName.trim() || 'Workshop Owner',
+      ownerName: cleanOwnerName.length >= 2 ? cleanOwnerName : 'Workshop Owner',
       phone: cleanPhone,
       address: cleanAddress,
       lat: parsedLat,
@@ -208,8 +220,11 @@ export const AddWorkshopModal: React.FC<AddWorkshopModalProps> = ({
       rating: initialWorkshop?.rating ?? 4.8,
       openTime: openTime.trim() || '9:00 AM - 8:00 PM',
       isOpen,
-      vacancies: Math.max(0, vacancies),
-      availableWorkersCount: Math.max(0, availableWorkersCount),
+      vacancies: Math.max(0, Number.isFinite(vacancies) ? Math.round(vacancies) : 0),
+      availableWorkersCount: Math.max(
+        0,
+        Number.isFinite(availableWorkersCount) ? Math.round(availableWorkersCount) : 0
+      ),
       workerSkills: workerSkills
         .split(',')
         .map((s) => s.trim())
@@ -233,6 +248,14 @@ export const AddWorkshopModal: React.FC<AddWorkshopModalProps> = ({
       setTimeout(() => {
         onClose();
       }, 1200);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : isHi
+          ? 'वर्कशॉप सेव करते समय त्रुटि हुई। कृपया पुनः प्रयास करें।'
+          : 'Unable to save workshop. Please try again.'
+      );
     } finally {
       setSaving(false);
     }
@@ -398,7 +421,10 @@ export const AddWorkshopModal: React.FC<AddWorkshopModalProps> = ({
                   min={0}
                   max={500}
                   value={availableWorkersCount}
-                  onChange={(e) => setAvailableWorkersCount(Number(e.target.value))}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setAvailableWorkersCount(Number.isFinite(n) ? n : 0);
+                  }}
                   className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-bold text-center"
                 />
               </div>
@@ -413,7 +439,10 @@ export const AddWorkshopModal: React.FC<AddWorkshopModalProps> = ({
                   min={0}
                   max={200}
                   value={vacancies}
-                  onChange={(e) => setVacancies(Number(e.target.value))}
+                  onChange={(e) => {
+                    const n = Number(e.target.value);
+                    setVacancies(Number.isFinite(n) ? n : 0);
+                  }}
                   className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-bold text-center"
                 />
               </div>
@@ -564,10 +593,12 @@ export const AddWorkshopModal: React.FC<AddWorkshopModalProps> = ({
                 placeholder="https://example.com/shop-photo.jpg (optional)"
                 className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs font-mono"
               />
-              {photoUrl && (
+              {photoUrl &&
+                (/^https:\/\/[^\s]+$/i.test(photoUrl.trim()) ||
+                  /^data:image\/(png|jpeg|jpg|webp|heic|heif);base64,/i.test(photoUrl.trim())) && (
                 <div className="relative h-24 rounded-xl overflow-hidden border border-slate-300 bg-slate-100">
                   <img
-                    src={photoUrl}
+                    src={photoUrl.trim()}
                     alt="Workshop preview"
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"

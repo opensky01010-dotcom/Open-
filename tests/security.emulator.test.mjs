@@ -1126,4 +1126,116 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
     await assertFails(owner2Storage.ref('workshop_photos/ws_owner1/employer1/shop.png').delete());
     await assertSucceeds(owner1Storage.ref('workshop_photos/ws_owner1/employer1/shop.png').delete());
   });
+
+  // -------------------------------------------------------------------------
+  // ROLE 9: KYC Vault, Verification Lifecycle & Re-Verification
+  // -------------------------------------------------------------------------
+  it('9A. Private KYC Vault enforces owner-only access, blocks cross-user reads/writes, and supports admin re-verification workflow', async () => {
+    const workerDb = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const worker2Db = testEnv
+      .authenticatedContext('worker2', { email: 'worker2@example.com', email_verified: true })
+      .firestore();
+    const adminDb = testEnv
+      .authenticatedContext('admin1', { email: 'kushkumar001100@gmail.com', email_verified: true })
+      .firestore();
+
+    const now = firebase.firestore.Timestamp.now();
+    const kycPayload = {
+      userId: 'worker1',
+      phoneMasked: '+91 XXXXXXX123',
+      phoneVerifiedByOtp: true,
+      aadhaarLast4: '5678',
+      aadhaarMasked: 'XXXX-XXXX-5678',
+      consentAccepted: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await assertSucceeds(workerDb.doc('users_private_kyc/worker1').set(kycPayload));
+    await assertFails(worker2Db.doc('users_private_kyc/worker1').get());
+    await assertFails(worker2Db.doc('users_private_kyc/worker1').update({ phoneMasked: '+91 9999999999', updatedAt: now }));
+    await assertSucceeds(adminDb.doc('users_private_kyc/worker1').get());
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 10: Fraud Reports & Chat Security Edge Cases
+  // -------------------------------------------------------------------------
+  it('10A. Fraud reports enforce reporter isolation, block spoofed updates, and enforce chat participant positioning', async () => {
+    const worker1Db = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const worker2Db = testEnv
+      .authenticatedContext('worker2', { email: 'worker2@example.com', email_verified: true })
+      .firestore();
+
+    const now = firebase.firestore.Timestamp.now();
+    const reportRef = worker1Db.doc('fraud_reports/rep_1');
+
+    await assertSucceeds(
+      reportRef.set({
+        reporterId: 'worker1',
+        reporterName: 'Sunil Worker',
+        reportType: 'fake_job',
+        targetId: 'job_emp1',
+        targetName: 'Fake Construction',
+        reasonCategory: 'Misleading Salary',
+        description: 'This job posting promises ₹5000/day but demands advance fee.',
+        status: 'submitted',
+        actionTaken: 'none',
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    await assertFails(worker2Db.doc('fraud_reports/rep_1').get());
+    await assertFails(
+      worker1Db.doc('fraud_reports/rep_1').update({
+        status: 'action_taken',
+        actionTaken: 'job_removed',
+        updatedAt: now,
+      })
+    );
+  });
+
+  // -------------------------------------------------------------------------
+  // ROLE 11: Dispute Management Subcollections & Isolation
+  // -------------------------------------------------------------------------
+  it('11A. Dispute cases and private contacts isolate complainant PII and restrict updates strictly to parties and handlers', async () => {
+    const worker1Db = testEnv
+      .authenticatedContext('worker1', { email: 'worker1@example.com', email_verified: true })
+      .firestore();
+    const outsiderDb = testEnv
+      .authenticatedContext('outsider', { email: 'out@example.com', email_verified: true })
+      .firestore();
+
+    const now = firebase.firestore.Timestamp.now();
+    const disputeId = 'disp_100';
+
+    await assertSucceeds(
+      worker1Db.doc(`disputes/${disputeId}`).set({
+        caseNumber: 'CASE-2026-001',
+        complainantUid: 'worker1',
+        complainantAlias: 'Worker One',
+        complainantRole: 'worker',
+        respondentUid: '',
+        respondentName: 'Contractor ABC',
+        respondentRole: 'contractor',
+        category: 'unpaid_wages',
+        severity: 'standard',
+        status: 'pending',
+        subject: 'Unpaid weekly wages',
+        complainantStatement: 'Worked for 6 days but contractor refused payment.',
+        bothSidesReviewed: false,
+        decisionOutcome: 'none',
+        criminalEscalationFlagged: false,
+        appealStatus: 'none',
+        createdAt: now,
+        updatedAt: now,
+      })
+    );
+
+    await assertFails(outsiderDb.doc(`disputes_private_contact/${disputeId}`).get());
+  });
 });

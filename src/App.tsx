@@ -156,7 +156,12 @@ export default function App() {
 
   // Modals
   const [selectedJob, setSelectedJob] = useState<Job | null>(null);
-  const [chatInfo, setChatInfo] = useState<{ jobTitle: string; employerName: string } | null>(null);
+  const [chatInfo, setChatInfo] = useState<{
+    jobTitle: string;
+    employerName: string;
+    employerId?: string;
+    jobId?: string;
+  } | null>(null);
   const [videoInterviewTitle, setVideoInterviewTitle] = useState<string | null>(null);
   const [showFirebaseGuide, setShowFirebaseGuide] = useState<boolean>(false);
   const [showEmergencyBroadcast, setShowEmergencyBroadcast] = useState<boolean>(false);
@@ -1289,7 +1294,9 @@ export default function App() {
           signedAgreementId={workAgreements.find((a) => a.jobId === selectedJob.id)?.id || null}
           onClose={() => setSelectedJob(null)}
           onApply={handleApplyJob}
-          onOpenChat={(jobTitle, employerName) => setChatInfo({ jobTitle, employerName })}
+          onOpenChat={(jobTitle, employerName, employerId, jobId) =>
+            setChatInfo({ jobTitle, employerName, employerId, jobId })
+          }
           onOpenVideoInterview={(title) => setVideoInterviewTitle(title)}
           onOpenEmergencyHelp={() => setShowEmergencyBroadcast(true)}
           onOpenComplaint={(jobCtx) => {
@@ -1325,6 +1332,8 @@ export default function App() {
             setChatInfo({
               jobTitle: language === 'hi' ? ws.nameHi : ws.name,
               employerName: ws.ownerName,
+              employerId: ws.ownerUid || ws.id,
+              jobId: ws.id,
             });
           }}
           onReport={() => {
@@ -1374,6 +1383,8 @@ export default function App() {
         <ChatModal
           jobTitle={chatInfo.jobTitle}
           employerName={chatInfo.employerName}
+          employerId={chatInfo.employerId}
+          jobId={chatInfo.jobId}
           language={language}
           onClose={() => setChatInfo(null)}
           onOpenVideo={() => {
