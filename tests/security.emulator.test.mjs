@@ -1039,9 +1039,10 @@ describe('Live Job App — Firebase Auth, Firestore & Storage Penetration Test S
 
     // Verified badge spoofing blocked without Admin verification claim
     await assertFails(
-      owner1Db.doc('workshops/ws_spoof').set({
+      owner2Db.doc('workshops/ws_spoof').set({
         ...validWorkshop,
         workshopId: 'ws_spoof',
+        ownerUid: 'employer2',
         verified: true,
       })
     );

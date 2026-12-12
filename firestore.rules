@@ -55,16 +55,17 @@ service cloud.firestore {
         );
     }
 
+    function isActiveLeadAdminDoc(p) {
+      let d = get(p).data;
+      return d.active == true && d.roleTitle == 'Lead Admin';
+    }
+
     function isLeadAdmin() {
       let p = /databases/$(database)/documents/admins/$(request.auth.uid);
       return isSignedIn() &&
         ('email_verified' in request.auth.token && request.auth.token.email_verified == true) && (
           ('email' in request.auth.token && request.auth.token.email == 'kushkumar001100@gmail.com') ||
-          (
-            exists(p) &&
-            get(p).data.active == true &&
-            get(p).data.roleTitle == 'Lead Admin'
-          )
+          (exists(p) && isActiveLeadAdminDoc(p))
         );
     }
 
@@ -114,7 +115,24 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    // Validation Blueprints (Existing Collections)
+    // Validation Blueprints (Public Profile, KYC, Verification, Fraud, Audit)
+    function isValidPublicProfileMutable(data) {
+      return data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
+        data.accountRole in ['worker', 'farmer', 'contractor', 'company', 'homeowner'] &&
+        data.mobileVerified is bool &&
+        data.identityVerified is bool &&
+        data.verificationStatus in ['unverified', 'pending_review', 'approved', 'rejected', 'suspended', 'blocked'] &&
+        (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 120)) &&
+        (!('businessType' in data) || (data.businessType is string && data.businessType.size() <= 80)) &&
+        (!('skillsSummary' in data) || (data.skillsSummary is string && data.skillsSummary.size() <= 240)) &&
+        (!('experienceYears' in data) || (data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 70)) &&
+        (!('adminRemarks' in data) || (data.adminRemarks is string && data.adminRemarks.size() <= 300)) &&
+        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.available is bool &&
+        data.consentAccepted is bool &&
+        (data.verificationStatus != 'pending_review' || data.consentAccepted == true);
+    }
+
     function isValidPublicProfile(data) {
       return data.keys().hasAll([
           'userId', 'displayName', 'accountRole', 'mobileVerified',
@@ -129,20 +147,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.userId) &&
-        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
-        data.accountRole in ['worker', 'farmer', 'contractor', 'company', 'homeowner'] &&
-        data.mobileVerified is bool &&
-        data.identityVerified is bool &&
-        data.verificationStatus in ['unverified', 'pending_review', 'approved', 'rejected', 'suspended', 'blocked'] &&
-        (!('businessName' in data) || (data.businessName is string && data.businessName.size() <= 120)) &&
-        (!('businessType' in data) || (data.businessType is string && data.businessType.size() <= 80)) &&
-        (!('skillsSummary' in data) || (data.skillsSummary is string && data.skillsSummary.size() <= 240)) &&
-        (!('experienceYears' in data) || (data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 70)) &&
-        (!('adminRemarks' in data) || (data.adminRemarks is string && data.adminRemarks.size() <= 300)) &&
-        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
-        data.available is bool &&
-        data.consentAccepted is bool &&
-        (data.verificationStatus != 'pending_review' || data.consentAccepted == true) &&
+        isValidPublicProfileMutable(data) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -204,6 +209,14 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidVerificationRequestUpdate(data) {
+      return data.status in ['approved', 'rejected'] &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('reviewedBy' in data) || (data.reviewedBy is string && data.reviewedBy.size() <= 120)) &&
+        ('lastAuditActionId' in data && isValidId(data.lastAuditActionId)) &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidFraudReport(data) {
       return data.keys().hasAll([
           'reporterId', 'reporterName', 'reportType', 'targetId',
@@ -229,6 +242,14 @@ service cloud.firestore {
         (!('adminResolutionNote' in data) || (data.adminResolutionNote is string && data.adminResolutionNote.size() <= 400)) &&
         (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
         data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFraudReportUpdate(data) {
+      return data.status in ['submitted', 'under_review', 'action_taken', 'dismissed'] &&
+        data.actionTaken in ['none', 'warning_issued', 'job_removed', 'account_suspended', 'account_blocked'] &&
+        (!('adminResolutionNote' in data) || (data.adminResolutionNote is string && data.adminResolutionNote.size() <= 400)) &&
+        ('lastAuditActionId' in data && isValidId(data.lastAuditActionId)) &&
         data.updatedAt is timestamp;
     }
 
@@ -260,7 +281,7 @@ service cloud.firestore {
       return role in ['worker', 'farmer_worker', 'farmer_employer', 'farmer', 'contractor', 'company', 'homeowner'];
     }
 
-    function isValidDisputeCase(data) {
+    function isValidDisputeCreate(data) {
       return data.keys().hasAll([
           'caseNumber', 'complainantUid', 'complainantAlias', 'complainantRole',
           'respondentUid', 'respondentName', 'respondentRole', 'category',
@@ -272,15 +293,9 @@ service cloud.firestore {
           'caseNumber', 'complainantUid', 'complainantAlias', 'complainantRole',
           'respondentUid', 'respondentName', 'respondentRole', 'jobReference',
           'category', 'severity', 'status', 'subject', 'complainantStatement',
-          'respondentStatement', 'respondentRepliedAt', 'bothSidesReviewed',
-          'investigationStartedBy', 'decisionOutcome', 'decisionReason',
-          'decidedByUid', 'decidedByEmail', 'decidedAt', 'criminalEscalationFlagged',
-          'escalationAuthority', 'escalationReferenceNo', 'escalationNotes',
-          'appealStatus', 'appealByUid', 'appealReason', 'appealSubmittedAt',
-          'appealAdminNote', 'appealDecidedByUid', 'appealDecidedByEmail',
-          'coiStatus', 'coiDeclaredByUid', 'coiDeclarationNote',
-          'recusedAdminUid', 'recusedReason', 'assignedAdminUid', 'assignedAdminLabel',
-          'biasObjectionByUid', 'biasObjectionReason', 'lastAuditActionId',
+          'bothSidesReviewed', 'decisionOutcome', 'criminalEscalationFlagged',
+          'appealStatus', 'coiStatus', 'assignedAdminUid', 'recusedAdminUid',
+          'biasObjectionByUid', 'decidedByUid', 'appealDecidedByUid',
           'createdAt', 'updatedAt'
         ]) &&
         data.caseNumber is string && data.caseNumber.size() >= 4 && data.caseNumber.size() <= 32 &&
@@ -293,45 +308,21 @@ service cloud.firestore {
         (!('jobReference' in data) || (data.jobReference is string && data.jobReference.size() <= 120)) &&
         data.category in ['unpaid_wages', 'payment_delay', 'wrong_work', 'misconduct', 'accident', 'fraud', 'other'] &&
         data.severity in ['standard', 'serious_criminal'] &&
-        data.status in ['pending', 'under_review', 'resolved', 'rejected'] &&
+        data.status == 'pending' &&
         data.subject is string && data.subject.size() >= 4 && data.subject.size() <= 140 &&
         data.complainantStatement is string && data.complainantStatement.size() >= 10 && data.complainantStatement.size() <= 1500 &&
-        (!('respondentStatement' in data) || (data.respondentStatement is string && data.respondentStatement.size() <= 1500)) &&
-        (!('respondentRepliedAt' in data) || (data.respondentRepliedAt is string && data.respondentRepliedAt.size() <= 40)) &&
-        data.bothSidesReviewed is bool &&
-        (!('investigationStartedBy' in data) || (data.investigationStartedBy is string && data.investigationStartedBy.size() <= 120)) &&
-        data.decisionOutcome in ['none', 'complainant_upheld', 'partial_settlement', 'respondent_cleared', 'rejected_insufficient_proof', 'escalated_to_authority'] &&
-        (!('decisionReason' in data) || (data.decisionReason is string && data.decisionReason.size() <= 1000)) &&
-        (!('decidedByUid' in data) || (data.decidedByUid is string && data.decidedByUid.size() <= 128)) &&
-        (!('decidedByEmail' in data) || (data.decidedByEmail is string && data.decidedByEmail.size() <= 120)) &&
-        (!('decidedAt' in data) || (data.decidedAt is string && data.decidedAt.size() <= 40)) &&
+        data.bothSidesReviewed == false &&
+        data.decisionOutcome == 'none' &&
         data.criminalEscalationFlagged is bool &&
-        (!('escalationAuthority' in data) || (data.escalationAuthority is string && data.escalationAuthority.size() <= 120)) &&
-        (!('escalationReferenceNo' in data) || (data.escalationReferenceNo is string && data.escalationReferenceNo.size() <= 80)) &&
-        (!('escalationNotes' in data) || (data.escalationNotes is string && data.escalationNotes.size() <= 600)) &&
-        data.appealStatus in ['none', 'requested', 'reopened', 'final_upheld'] &&
-        (!('appealByUid' in data) || (data.appealByUid is string && data.appealByUid.size() <= 128)) &&
-        (!('appealReason' in data) || (data.appealReason is string && data.appealReason.size() <= 800)) &&
-        (!('appealSubmittedAt' in data) || (data.appealSubmittedAt is string && data.appealSubmittedAt.size() <= 40)) &&
-        (!('appealAdminNote' in data) || (data.appealAdminNote is string && data.appealAdminNote.size() <= 600)) &&
-        (!('appealDecidedByUid' in data) || (data.appealDecidedByUid is string && data.appealDecidedByUid.size() <= 128)) &&
-        (!('appealDecidedByEmail' in data) || (data.appealDecidedByEmail is string && data.appealDecidedByEmail.size() <= 120)) &&
-        (!('coiStatus' in data) || (data.coiStatus in ['pending_declaration', 'clear', 'recused', 'reassigned_neutral'])) &&
-        (!('coiDeclaredByUid' in data) || (data.coiDeclaredByUid is string && data.coiDeclaredByUid.size() <= 128)) &&
-        (!('coiDeclarationNote' in data) || (data.coiDeclarationNote is string && data.coiDeclarationNote.size() <= 300)) &&
-        (!('recusedAdminUid' in data) || (data.recusedAdminUid is string && data.recusedAdminUid.size() <= 128)) &&
-        (!('recusedReason' in data) || (data.recusedReason is string && data.recusedReason.size() <= 400)) &&
-        (!('assignedAdminUid' in data) || (data.assignedAdminUid is string && data.assignedAdminUid.size() <= 128)) &&
-        (!('assignedAdminLabel' in data) || (data.assignedAdminLabel is string && data.assignedAdminLabel.size() <= 100)) &&
-        (!('biasObjectionByUid' in data) || (data.biasObjectionByUid is string && data.biasObjectionByUid.size() <= 128)) &&
-        (!('biasObjectionReason' in data) || (data.biasObjectionReason is string && data.biasObjectionReason.size() <= 500)) &&
-        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
+        data.appealStatus == 'none' &&
+        (!('coiStatus' in data) || data.coiStatus == 'pending_declaration') &&
+        (!('assignedAdminUid' in data) || data.assignedAdminUid == '') &&
+        (!('recusedAdminUid' in data) || data.recusedAdminUid == '') &&
+        (!('biasObjectionByUid' in data) || data.biasObjectionByUid == '') &&
+        (!('decidedByUid' in data) || data.decidedByUid == '') &&
+        (!('appealDecidedByUid' in data) || data.appealDecidedByUid == '') &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
-    }
-
-    function isValidDisputeUpdate(data) {
-      return data.decisionOutcome in ['none', 'complainant_upheld', 'partial_settlement', 'respondent_cleared', 'rejected_insufficient_proof', 'escalated_to_authority'];
     }
 
     function isValidDisputePrivateContact(data) {
@@ -435,13 +426,18 @@ service cloud.firestore {
         data.accusedName is string && data.accusedName.size() >= 2 && data.accusedName.size() <= 100 &&
         data.description is string && data.description.size() >= 10 && data.description.size() <= 1500 &&
         (!('evidenceSummary' in data) || (data.evidenceSummary is string && data.evidenceSummary.size() <= 400)) &&
-        data.status in ['submitted', 'under_independent_review', 'escalated_vigilance', 'action_taken', 'closed_unfounded'] &&
+        data.status == 'submitted' &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidIntegrityReportUpdate(data) {
+      return data.status in ['under_independent_review', 'escalated_vigilance', 'action_taken', 'closed_unfounded'] &&
         (!('neutralReviewerUid' in data) || (data.neutralReviewerUid is string && data.neutralReviewerUid.size() <= 128)) &&
         (!('neutralReviewerEmail' in data) || (data.neutralReviewerEmail is string && data.neutralReviewerEmail.size() <= 120)) &&
         (!('resolutionReason' in data) || (data.resolutionReason is string && data.resolutionReason.size() <= 800)) &&
         (!('externalAuthorityRef' in data) || (data.externalAuthorityRef is string && data.externalAuthorityRef.size() <= 120)) &&
-        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
-        data.createdAt is timestamp &&
+        ('lastAuditActionId' in data && isValidId(data.lastAuditActionId)) &&
         data.updatedAt is timestamp;
     }
 
@@ -483,6 +479,48 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidJobCore(data) {
+      return data.employerName is string && data.employerName.size() >= 2 && data.employerName.size() <= 120 &&
+        data.employerRole in ['homeowner', 'contractor', 'company', 'farmer', 'government_contractor'] &&
+        data.status in ['open', 'closed', 'removed'] &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.profession is string && data.profession.size() >= 2 && data.profession.size() <= 64 &&
+        data.salaryDaily is number && data.salaryDaily >= 0 && data.salaryDaily <= 1000000 &&
+        data.salaryMonthly is number && data.salaryMonthly >= 0 && data.salaryMonthly <= 10000000 &&
+        data.vacancies is number && data.vacancies >= 1 && data.vacancies <= 10000 &&
+        data.filledVacancies is number && data.filledVacancies >= 0 && data.filledVacancies <= data.vacancies &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 1500)) &&
+        data.location is map &&
+        data.location.lat is number && data.location.lat >= -90 && data.location.lat <= 90 &&
+        data.location.lng is number && data.location.lng >= -180 && data.location.lng <= 180 &&
+        data.location.address is string && data.location.address.size() >= 2 && data.location.address.size() <= 300 &&
+        (!('workplaceAddress' in data) || (
+          data.workplaceAddress is map &&
+          (!('googleMapUrl' in data.workplaceAddress) || (
+            data.workplaceAddress.googleMapUrl is string &&
+            data.workplaceAddress.googleMapUrl.size() <= 500 &&
+            (data.workplaceAddress.googleMapUrl == '' || data.workplaceAddress.googleMapUrl.matches('^https://.+'))
+          ))
+        )) &&
+        (!('workplacePhotos' in data) || (
+          data.workplacePhotos is list &&
+          data.workplacePhotos.size() <= 10 &&
+          (
+            data.workplacePhotos.size() == 0 ||
+            (
+              data.workplacePhotos[0] is string &&
+              data.workplacePhotos[0].size() <= 500 &&
+              data.workplacePhotos[0].matches('^https://.+')
+            )
+          )
+        )) &&
+        (!('safetyDetails' in data) || (
+          data.safetyDetails is map &&
+          !('emergencyContactPhone' in data.safetyDetails) &&
+          !('emergencyContactName' in data.safetyDetails)
+        ));
+    }
+
     function isValidJobPosting(data) {
       return data.keys().hasAll([
           'jobId', 'employerId', 'employerName', 'employerRole',
@@ -508,111 +546,46 @@ service cloud.firestore {
         ]) &&
         isValidId(data.jobId) &&
         isValidId(data.employerId) &&
-        data.employerName is string && data.employerName.size() >= 2 && data.employerName.size() <= 120 &&
-        data.employerRole in ['homeowner', 'contractor', 'company', 'farmer', 'government_contractor'] &&
-        data.status in ['open', 'closed', 'removed'] &&
-        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
-        data.profession is string && data.profession.size() >= 2 && data.profession.size() <= 64 &&
-        data.salaryDaily is number && data.salaryDaily >= 0 && data.salaryDaily <= 1000000 &&
-        data.salaryMonthly is number && data.salaryMonthly >= 0 && data.salaryMonthly <= 10000000 &&
-        data.vacancies is number && data.vacancies >= 1 && data.vacancies <= 10000 &&
-        data.filledVacancies is number && data.filledVacancies >= 0 && data.filledVacancies <= data.vacancies &&
-        (!('description' in data) || (data.description is string && data.description.size() <= 1500)) &&
-        data.location is map &&
-        data.location.lat is number && data.location.lat >= -90 && data.location.lat <= 90 &&
-        data.location.lng is number && data.location.lng >= -180 && data.location.lng <= 180 &&
-        data.location.address is string && data.location.address.size() >= 2 && data.location.address.size() <= 300 &&
         data.perks is map &&
         data.urgent is bool &&
-        (!('workplaceAddress' in data) || (
-          data.workplaceAddress is map &&
-          (!('googleMapUrl' in data.workplaceAddress) || (
-            data.workplaceAddress.googleMapUrl is string &&
-            data.workplaceAddress.googleMapUrl.size() <= 500 &&
-            (data.workplaceAddress.googleMapUrl == '' || data.workplaceAddress.googleMapUrl.matches('^https://.+'))
-          ))
-        )) &&
-        (!('workplacePhotos' in data) || (
-          data.workplacePhotos is list &&
-          data.workplacePhotos.size() <= 10 &&
-          (
-            data.workplacePhotos.size() == 0 ||
-            (
-              data.workplacePhotos[0] is string &&
-              data.workplacePhotos[0].size() <= 500 &&
-              data.workplacePhotos[0].matches('^https://.+')
-            )
-          )
-        )) &&
-        (!('safetyDetails' in data) || (
-          data.safetyDetails is map &&
-          !('emergencyContactPhone' in data.safetyDetails) &&
-          !('emergencyContactName' in data.safetyDetails)
-        )) &&
+        isValidJobCore(data) &&
         (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidJobUpdate(data) {
-      return isValidId(data.jobId) &&
-        isValidId(data.employerId) &&
-        data.employerName is string && data.employerName.size() >= 2 && data.employerName.size() <= 120 &&
-        data.employerRole in ['homeowner', 'contractor', 'company', 'farmer', 'government_contractor'] &&
-        data.status in ['open', 'closed', 'removed'] &&
-        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
-        data.profession is string && data.profession.size() >= 2 && data.profession.size() <= 64 &&
-        data.salaryDaily is number && data.salaryDaily >= 0 && data.salaryDaily <= 1000000 &&
-        data.salaryMonthly is number && data.salaryMonthly >= 0 && data.salaryMonthly <= 10000000 &&
+      return data.status in ['open', 'closed'] &&
         data.vacancies is number && data.vacancies >= 1 && data.vacancies <= 10000 &&
         data.filledVacancies is number && data.filledVacancies >= 0 && data.filledVacancies <= data.vacancies &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 140 &&
+        data.salaryDaily is number && data.salaryDaily >= 0 && data.salaryDaily <= 1000000 &&
+        data.salaryMonthly is number && data.salaryMonthly >= 0 && data.salaryMonthly <= 10000000 &&
         (!('description' in data) || (data.description is string && data.description.size() <= 1500)) &&
-        data.location is map &&
-        data.location.lat is number && data.location.lat >= -90 && data.location.lat <= 90 &&
-        data.location.lng is number && data.location.lng >= -180 && data.location.lng <= 180 &&
-        data.location.address is string && data.location.address.size() >= 2 && data.location.address.size() <= 300 &&
-        (!('workplaceAddress' in data) || (
-          data.workplaceAddress is map &&
-          (!('googleMapUrl' in data.workplaceAddress) || (
-            data.workplaceAddress.googleMapUrl is string &&
-            data.workplaceAddress.googleMapUrl.size() <= 500 &&
-            (data.workplaceAddress.googleMapUrl == '' || data.workplaceAddress.googleMapUrl.matches('^https://.+'))
-          ))
-        )) &&
-        (!('workplacePhotos' in data) || (
-          data.workplacePhotos is list &&
-          data.workplacePhotos.size() <= 10 &&
-          (
-            data.workplacePhotos.size() == 0 ||
-            (
-              data.workplacePhotos[0] is string &&
-              data.workplacePhotos[0].size() <= 500 &&
-              data.workplacePhotos[0].matches('^https://.+')
-            )
-          )
-        )) &&
         (!('safetyDetails' in data) || (
           data.safetyDetails is map &&
           !('emergencyContactPhone' in data.safetyDetails) &&
           !('emergencyContactName' in data.safetyDetails)
-        )) &&
-        (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId));
+        ));
+    }
+
+    function isAllowedEmployerProfile(data) {
+      return data.accountRole != 'worker' &&
+        !(data.verificationStatus in ['suspended', 'blocked']);
     }
 
     function isAllowedEmployerSession() {
-      return !exists(/databases/$(database)/documents/verification_public/$(request.auth.uid)) || (
-        get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.accountRole != 'worker' &&
-        !(get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.verificationStatus in ['suspended', 'blocked'])
-      );
+      let vpPath = /databases/$(database)/documents/verification_public/$(request.auth.uid);
+      return !exists(vpPath) || isAllowedEmployerProfile(get(vpPath).data);
+    }
+
+    function isClaimVerifiedProfile(data) {
+      return data.identityVerified == true || data.mobileVerified == true;
     }
 
     function hasVerifiedEmployerClaim() {
-      return hasVerifiedPhoneToken() || (
-        exists(/databases/$(database)/documents/verification_public/$(request.auth.uid)) && (
-          get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.identityVerified == true ||
-          get(/databases/$(database)/documents/verification_public/$(request.auth.uid)).data.mobileVerified == true
-        )
-      );
+      let vpPath = /databases/$(database)/documents/verification_public/$(request.auth.uid);
+      return hasVerifiedPhoneToken() || (exists(vpPath) && isClaimVerifiedProfile(get(vpPath).data));
     }
 
     function isValidJobPrivateContact(data) {
@@ -633,23 +606,8 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
-    function isValidWorkshopCore(data) {
-      return data.keys().hasAll([
-          'workshopId', 'ownerUid', 'ownerName', 'name', 'category',
-          'phone', 'address', 'lat', 'lng', 'isOpen', 'status',
-          'createdAt', 'updatedAt'
-        ]) &&
-        data.keys().hasOnly([
-          'workshopId', 'ownerUid', 'ownerName', 'name', 'nameHi',
-          'category', 'phone', 'address', 'lat', 'lng', 'distanceKm',
-          'rating', 'openTime', 'isOpen', 'vacancies', 'availableWorkersCount',
-          'workerSkills', 'services', 'description', 'photoUrl', 'googleMapUrl',
-          'verified', 'status', 'lastAuditActionId', 'createdAtDate',
-          'createdAt', 'updatedAt'
-        ]) &&
-        isValidId(data.workshopId) &&
-        isValidId(data.ownerUid) &&
-        data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 100 &&
+    function isValidWorkshopMutable(data) {
+      return data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 100 &&
         data.name is string && data.name.size() >= 2 && data.name.size() <= 140 &&
         (!('nameHi' in data) || (data.nameHi is string && data.nameHi.size() >= 2 && data.nameHi.size() <= 140)) &&
         data.category is string && data.category.size() >= 2 && data.category.size() <= 64 &&
@@ -675,7 +633,26 @@ service cloud.firestore {
           data.googleMapUrl is string &&
           data.googleMapUrl.size() <= 500 &&
           (data.googleMapUrl == '' || data.googleMapUrl.matches('^https://.+'))
-        )) &&
+        ));
+    }
+
+    function isValidWorkshopCore(data) {
+      return data.keys().hasAll([
+          'workshopId', 'ownerUid', 'ownerName', 'name', 'category',
+          'phone', 'address', 'lat', 'lng', 'isOpen', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workshopId', 'ownerUid', 'ownerName', 'name', 'nameHi',
+          'category', 'phone', 'address', 'lat', 'lng', 'distanceKm',
+          'rating', 'openTime', 'isOpen', 'vacancies', 'availableWorkersCount',
+          'workerSkills', 'services', 'description', 'photoUrl', 'googleMapUrl',
+          'verified', 'status', 'lastAuditActionId', 'createdAtDate',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.workshopId) &&
+        isValidId(data.ownerUid) &&
+        isValidWorkshopMutable(data) &&
         (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
         (!('lastAuditActionId' in data) || isValidId(data.lastAuditActionId)) &&
         data.createdAt is timestamp &&
@@ -688,8 +665,12 @@ service cloud.firestore {
     }
 
     function isValidWorkshopOwnerUpdate(data) {
-      return isValidWorkshopCore(data) &&
+      return isValidWorkshopMutable(data) &&
         data.status in ['active', 'closed'];
+    }
+
+    function getDisputeData(disputeId) {
+      return get(/databases/$(database)/documents/disputes/$(disputeId)).data;
     }
 
     function isDisputeParty(disputeDoc) {
@@ -704,11 +685,10 @@ service cloud.firestore {
     }
 
     function isHandlerCore(disputeDoc) {
-      return isNotRecusedAdmin(disputeDoc) &&
-        (
-          disputeDoc.get('coiStatus', '') != 'reassigned_neutral' ||
-          disputeDoc.get('assignedAdminUid', '') == request.auth.uid
-        );
+      return isNotRecusedAdmin(disputeDoc) && (
+        disputeDoc.get('coiStatus', '') != 'reassigned_neutral' ||
+        disputeDoc.get('assignedAdminUid', '') == request.auth.uid
+      );
     }
 
     function isAuthorizedDisputeHandler(disputeDoc) {
@@ -719,18 +699,20 @@ service cloud.firestore {
     // Strictly forbids the Admin who rendered the original verdict (decidedByUid / decidedByEmail)
     // from reviewing, reopening, upholding, or re-deciding an Appeal on the same dispute.
     function isDifferentFromOriginalDecider(disputeDoc) {
-      return disputeDoc.get('decidedByUid', '') != ''
-        ? disputeDoc.decidedByUid != request.auth.uid
+      let deciderUid = disputeDoc.get('decidedByUid', '');
+      return deciderUid != ''
+        ? deciderUid != request.auth.uid
         : (!('decidedByEmail' in disputeDoc) || disputeDoc.decidedByEmail != request.auth.token.get('email', ''));
     }
 
     function isAppealHandlerCore(disputeDoc) {
+      let deciderUid = disputeDoc.get('decidedByUid', '');
+      let assignedUid = disputeDoc.get('assignedAdminUid', '');
       return isNotRecusedAdmin(disputeDoc) &&
-        isDifferentFromOriginalDecider(disputeDoc) &&
-        (
+        isDifferentFromOriginalDecider(disputeDoc) && (
           disputeDoc.get('coiStatus', '') != 'reassigned_neutral' ||
-          disputeDoc.get('assignedAdminUid', '') == request.auth.uid ||
-          (disputeDoc.get('decidedByUid', '') != '' && disputeDoc.get('assignedAdminUid', '') == disputeDoc.decidedByUid)
+          assignedUid == request.auth.uid ||
+          (deciderUid != '' && assignedUid == deciderUid)
         );
     }
 
@@ -822,30 +804,35 @@ service cloud.firestore {
         incoming().verificationStatus in ['unverified', 'pending_review'] &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
-      allow update: if isValidId(userId) && isVerifiedSession() && isValidPublicProfile(incoming()) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          (
-            isAdmin() &&
-            hasAdminAuditLog(userId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'identityVerified', 'verificationStatus', 'adminRemarks', 'lastAuditActionId', 'updatedAt'
-            ])
-          ) ||
-          (
-            isOwner(userId) &&
-            existing().verificationStatus != 'blocked' &&
-            incoming().identityVerified == existing().identityVerified &&
-            (!incoming().mobileVerified || hasVerifiedPhoneToken()) &&
-            incoming().verificationStatus in ['unverified', 'pending_review'] &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'accountRole', 'mobileVerified', 'verificationStatus',
-              'businessName', 'businessType', 'skillsSummary', 'experienceYears',
-              'available', 'consentAccepted', 'updatedAt'
-            ])
-          )
-        );
+      function canUpdatePublicProfile() {
+        let inc = incoming();
+        let ext = existing();
+        let keys = inc.diff(ext).affectedKeys();
+        return isValidPublicProfileMutable(inc) &&
+          inc.userId == ext.userId &&
+          inc.createdAt == ext.createdAt &&
+          inc.updatedAt == request.time && (
+            'lastAuditActionId' in keys ? (
+              isAdmin() &&
+              hasAdminAuditLog(userId) &&
+              keys.hasOnly([
+                'identityVerified', 'verificationStatus', 'adminRemarks', 'lastAuditActionId', 'updatedAt'
+              ])
+            ) : (
+              isOwner(userId) &&
+              ext.verificationStatus != 'blocked' &&
+              incoming().identityVerified == existing().identityVerified &&
+              (!inc.mobileVerified || hasVerifiedPhoneToken()) &&
+              incoming().verificationStatus in ['unverified', 'pending_review'] &&
+              keys.hasOnly([
+                'displayName', 'accountRole', 'mobileVerified', 'verificationStatus',
+                'businessName', 'businessType', 'skillsSummary', 'experienceYears',
+                'available', 'consentAccepted', 'updatedAt'
+              ])
+            )
+          );
+      }
+      allow update: if isValidId(userId) && isVerifiedSession() && canUpdatePublicProfile();
       allow delete: if false;
     }
 
@@ -885,9 +872,8 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(requestId) && isAdmin() &&
-        isValidVerificationRequest(incoming()) &&
+        isValidVerificationRequestUpdate(incoming()) &&
         existing().status == 'pending' &&
-        incoming().status in ['approved', 'rejected'] &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
@@ -911,7 +897,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(reportId) && isAdmin() &&
-        isValidFraudReport(incoming()) &&
+        isValidFraudReportUpdate(incoming()) &&
         existing().status in ['submitted', 'under_review'] &&
         incoming().reporterId == existing().reporterId &&
         incoming().createdAt == existing().createdAt &&
@@ -948,11 +934,10 @@ service cloud.firestore {
         incoming().reporterUid == request.auth.uid &&
         (!('accusedAdminUid' in incoming()) || incoming().accusedAdminUid != request.auth.uid) &&
         !('lastAuditActionId' in incoming()) &&
-        incoming().status == 'submitted' &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(reportId) && isAdmin() &&
-        isValidIntegrityReport(incoming()) &&
+        isValidIntegrityReportUpdate(incoming()) &&
         (!('accusedAdminUid' in existing()) || existing().accusedAdminUid != request.auth.uid) &&
         incoming().reporterUid == existing().reporterUid &&
         incoming().createdAt == existing().createdAt &&
@@ -963,17 +948,15 @@ service cloud.firestore {
           'status', 'neutralReviewerUid', 'neutralReviewerEmail',
           'resolutionReason', 'externalAuthorityRef', 'lastAuditActionId', 'updatedAt'
         ]) && (
-          (
-            existing().status == 'submitted' &&
-            incoming().status == 'under_independent_review'
-          ) ||
-          (
-            existing().status == 'under_independent_review' &&
-            incoming().status in ['escalated_vigilance', 'action_taken', 'closed_unfounded'] &&
-            'resolutionReason' in incoming() &&
-            incoming().resolutionReason is string &&
-            incoming().resolutionReason.size() >= 15
-          )
+          existing().status == 'submitted'
+            ? incoming().status == 'under_independent_review'
+            : (
+                existing().status == 'under_independent_review' &&
+                incoming().status in ['escalated_vigilance', 'action_taken', 'closed_unfounded'] &&
+                'resolutionReason' in incoming() &&
+                incoming().resolutionReason is string &&
+                incoming().resolutionReason.size() >= 15
+              )
         );
       allow delete: if false;
     }
@@ -989,212 +972,183 @@ service cloud.firestore {
         inc.decisionReason.size() <= 1000;
     }
 
+    function canAdminAppealDispute(inc, ext, uid, keys) {
+      return inc.get('appealDecidedByUid', '') == uid && (
+        ext.appealStatus == 'reopened' ? (
+          // 1E-PostAppeal: Re-deciding an Appeal-Reopened case (strictly forbids original decidedByUid; preserves decidedByUid; records appealDecidedByUid + final_upheld)
+          ext.status == 'under_review' &&
+          existing().appealStatus == 'reopened' &&
+          incoming().appealStatus == 'final_upheld' &&
+          isValidDecisionUpdate(inc) &&
+          keys.hasOnly([
+            'status', 'bothSidesReviewed', 'decisionOutcome', 'decisionReason',
+            'appealStatus', 'appealDecidedByUid', 'appealDecidedByEmail', 'decidedAt', 'lastAuditActionId', 'updatedAt'
+          ])
+        ) : (
+          // 1D-ReopenAppeal & 1F shared requested-appeal precondition
+          ext.status in ['resolved', 'rejected'] &&
+          ext.appealStatus == 'requested' &&
+          inc.appealAdminNote is string &&
+          inc.appealAdminNote.size() >= 10 &&
+          inc.appealAdminNote.size() <= 600 &&
+          keys.hasOnly([
+            'status', 'appealStatus', 'appealAdminNote', 'appealDecidedByUid', 'appealDecidedByEmail', 'lastAuditActionId', 'updatedAt'
+          ]) && (
+            // 1D-ReopenAppeal: Reopen a closed case ONLY when appealStatus == 'requested' AND strictly by a DIFFERENT Admin from original decider
+            (inc.status == 'under_review' && inc.appealStatus == 'reopened') ||
+            // 1F: Upholding original verdict on Appeal (strictly by a DIFFERENT Admin from original decider)
+            (ext.status == inc.status && inc.appealStatus == 'final_upheld')
+          )
+        )
+      ) && isIndependentAppealHandler(existing());
+    }
+
+    function canAdminRecuseDispute(inc, ext, uid, keys) {
+      // 1B: Self-Recusal due to Relative / Friend / Private Interest
+      return inc.coiStatus == 'recused' &&
+        ext.status in ['pending', 'under_review'] &&
+        inc.recusedAdminUid == uid &&
+        inc.get('assignedAdminUid', '') == '' &&
+        inc.recusedReason is string &&
+        inc.recusedReason.size() >= 10 &&
+        inc.recusedReason.size() <= 400 &&
+        keys.hasOnly([
+          'coiStatus', 'recusedAdminUid', 'recusedReason', 'assignedAdminUid', 'lastAuditActionId', 'updatedAt'
+        ]);
+    }
+
+    function canAdminAssignNeutralDispute(inc, ext, uid, keys, notRecused) {
+      // 1C: Assign Verified Active Neutral Alternate Admin (Works for pending/under_review AND Appeal Assignment)
+      let targetAdmin = inc.assignedAdminUid;
+      return inc.coiStatus == 'reassigned_neutral' &&
+        (ext.status in ['pending', 'under_review'] || ext.appealStatus == 'requested') &&
+        (notRecused || ext.get('coiStatus', '') == 'recused' || isLeadAdminRole()) &&
+        isValidId(targetAdmin) &&
+        isActiveAdminDoc(targetAdmin) &&
+        targetAdmin != ext.complainantUid &&
+        targetAdmin != ext.respondentUid &&
+        (!('recusedAdminUid' in ext) || incoming().assignedAdminUid != existing().recusedAdminUid) &&
+        (!('decidedByUid' in ext) || incoming().assignedAdminUid != existing().decidedByUid) &&
+        inc.get('coiDeclaredByUid', '') == uid &&
+        keys.hasOnly([
+          'coiStatus', 'assignedAdminUid', 'assignedAdminLabel',
+          'coiDeclaredByUid', 'coiDeclarationNote', 'lastAuditActionId', 'updatedAt'
+        ]);
+    }
+
+    function canAdminHandleDispute(inc, ext, uid, keys, notRecused) {
+      return notRecused &&
+        (ext.get('coiStatus', '') != 'reassigned_neutral' || ext.get('assignedAdminUid', '') == uid) && (
+          'decidedByUid' in keys ? (
+            // 1E-Initial: Initial verdict (sets decidedByUid immutably, appealStatus == 'none')
+            existing().status == 'under_review' &&
+            existing().appealStatus == 'none' &&
+            ext.get('decidedByUid', '') == '' &&
+            inc.decidedByUid == uid &&
+            isValidDecisionUpdate(inc) &&
+            keys.hasOnly([
+              'status', 'bothSidesReviewed', 'decisionOutcome', 'decisionReason',
+              'decidedByUid', 'decidedByEmail', 'decidedAt', 'lastAuditActionId', 'updatedAt'
+            ])
+          ) : 'coiDeclaredByUid' in keys ? (
+            // 1A: Declare Conflict-of-Interest Clear (Cannot undo recused/reassigned_neutral)
+            inc.coiStatus == 'clear' &&
+            inc.coiDeclaredByUid == uid &&
+            ext.get('coiStatus', 'pending_declaration') in ['pending_declaration', 'clear'] &&
+            (ext.get('biasObjectionByUid', '') == '' || isLeadAdminRole()) &&
+            keys.hasOnly([
+              'coiStatus', 'coiDeclaredByUid', 'coiDeclarationNote', 'lastAuditActionId', 'updatedAt'
+            ])
+          ) : 'investigationStartedBy' in keys ? (
+            // 1D: StartReview / LinkRespondent (move to under_review by authorized handler)
+            inc.status == 'under_review' &&
+            keys.hasOnly([
+              'respondentUid', 'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
+            ]) && (
+              // 1D-StartReview: Move pending -> under_review (authorized non-conflicted handler only)
+              (ext.status == 'pending' && inc.respondentUid == ext.respondentUid) ||
+              // 1D-LinkRespondent: Link unassigned respondent once (never overwrite existing respondentUid)
+              (
+                ext.status in ['pending', 'under_review'] &&
+                ext.respondentUid == '' &&
+                isValidId(inc.respondentUid) &&
+                inc.respondentUid != ext.complainantUid
+              )
+            )
+          ) : (
+            // 1G: Escalating serious criminal / statutory offenses once (cannot overwrite existing escalationAuthority)
+            'escalationAuthority' in keys &&
+            inc.criminalEscalationFlagged == true &&
+            ext.get('escalationAuthority', '') == '' &&
+            inc.escalationAuthority is string &&
+            inc.escalationAuthority.size() >= 3 &&
+            keys.hasOnly([
+              'criminalEscalationFlagged', 'escalationAuthority',
+              'escalationReferenceNo', 'escalationNotes', 'lastAuditActionId', 'updatedAt'
+            ])
+          )
+        );
+    }
+
     function canAdminUpdateDispute(disputeId, inc, ext, uid, keys) {
       let notRecused = isNotRecusedAdmin(ext);
       return hasAdminAuditLog(disputeId) && (
-        'appealStatus' in keys ? (
-          // Independent Appeal Branches (1E-PostAppeal, 1D-ReopenAppeal, 1F — strictly forbids original deciding Admin)
-          inc.get('appealDecidedByUid', '') == uid && (
-            // 1E-PostAppeal: Re-deciding an Appeal-Reopened case (strictly forbids original decidedByUid; preserves decidedByUid; records appealDecidedByUid + final_upheld)
-            (
-              ext.status == 'under_review' &&
-              existing().appealStatus == 'reopened' &&
-              incoming().appealStatus == 'final_upheld' &&
-              isValidDecisionUpdate(inc) &&
-              keys.hasOnly([
-                'status', 'bothSidesReviewed', 'decisionOutcome', 'decisionReason',
-                'appealStatus', 'appealDecidedByUid', 'appealDecidedByEmail', 'decidedAt', 'lastAuditActionId', 'updatedAt'
-              ])
-            ) ||
-            // 1D-ReopenAppeal & 1F shared requested-appeal precondition
-            (
-              ext.status in ['resolved', 'rejected'] &&
-              ext.appealStatus == 'requested' &&
-              inc.appealAdminNote is string &&
-              inc.appealAdminNote.size() >= 10 &&
-              inc.appealAdminNote.size() <= 600 &&
-              keys.hasOnly([
-                'status', 'appealStatus', 'appealAdminNote', 'appealDecidedByUid', 'appealDecidedByEmail', 'lastAuditActionId', 'updatedAt'
-              ]) && (
-                // 1D-ReopenAppeal: Reopen a closed case ONLY when appealStatus == 'requested' AND strictly by a DIFFERENT Admin from original decider
-                (
-                  inc.status == 'under_review' &&
-                  inc.appealStatus == 'reopened'
-                ) ||
-                // 1F: Upholding original verdict on Appeal (strictly by a DIFFERENT Admin from original decider)
-                (
-                  ext.status == inc.status &&
-                  inc.appealStatus == 'final_upheld'
-                )
-              )
-            )
-          ) &&
-          isIndependentAppealHandler(existing())
-        ) : (
-          // 1B: Self-Recusal due to Relative / Friend / Private Interest
-          (
-            'recusedAdminUid' in keys &&
-            inc.coiStatus == 'recused' &&
-            ext.status in ['pending', 'under_review'] &&
-            inc.get('recusedAdminUid', '') == uid &&
-            inc.get('assignedAdminUid', '') == '' &&
-            inc.recusedReason is string &&
-            inc.recusedReason.size() >= 10 &&
-            inc.recusedReason.size() <= 400 &&
-            keys.hasOnly([
-              'coiStatus', 'recusedAdminUid', 'recusedReason', 'assignedAdminUid', 'lastAuditActionId', 'updatedAt'
-            ])
-          ) ||
-          // 1C: Assign Verified Active Neutral Alternate Admin (Works for pending/under_review AND Appeal Assignment)
-          (
-            'assignedAdminUid' in keys &&
-            inc.coiStatus == 'reassigned_neutral' &&
-            (
-              ext.status in ['pending', 'under_review'] ||
-              ext.appealStatus == 'requested'
-            ) &&
-            (
-              notRecused ||
-              ext.get('coiStatus', '') == 'recused' ||
-              isLeadAdminRole()
-            ) &&
-            isValidId(inc.get('assignedAdminUid', '')) &&
-            isActiveAdminDoc(inc.get('assignedAdminUid', '')) &&
-            inc.assignedAdminUid != ext.complainantUid &&
-            inc.assignedAdminUid != ext.respondentUid &&
-            (!('recusedAdminUid' in ext) || incoming().assignedAdminUid != existing().recusedAdminUid) &&
-            (!('decidedByUid' in ext) || incoming().assignedAdminUid != existing().decidedByUid) &&
-            inc.get('coiDeclaredByUid', '') == uid &&
-            keys.hasOnly([
-              'coiStatus', 'assignedAdminUid', 'assignedAdminLabel',
-              'coiDeclaredByUid', 'coiDeclarationNote', 'lastAuditActionId', 'updatedAt'
-            ])
-          ) ||
-          // Handler-Gated Branches (1A, 1D-StartReview, 1D-LinkRespondent, 1E-Initial, 1G)
-          (
-            notRecused &&
-            (ext.get('coiStatus', '') != 'reassigned_neutral' || ext.get('assignedAdminUid', '') == uid) && (
-              // 1E-Initial: Initial verdict (sets decidedByUid immutably, appealStatus == 'none')
-              (
-                'decidedByUid' in keys &&
-                existing().status == 'under_review' &&
-                existing().appealStatus == 'none' &&
-                ext.get('decidedByUid', '') == '' &&
-                inc.get('decidedByUid', '') == uid &&
-                isValidDecisionUpdate(inc) &&
-                keys.hasOnly([
-                  'status', 'bothSidesReviewed', 'decisionOutcome', 'decisionReason',
-                  'decidedByUid', 'decidedByEmail', 'decidedAt', 'lastAuditActionId', 'updatedAt'
-                ])
-              ) ||
-              // 1A: Declare Conflict-of-Interest Clear (Cannot undo recused/reassigned_neutral)
-              (
-                'coiDeclaredByUid' in keys &&
-                inc.coiStatus == 'clear' &&
-                inc.get('coiDeclaredByUid', '') == uid &&
-                ext.get('coiStatus', 'pending_declaration') in ['pending_declaration', 'clear'] &&
-                (ext.get('biasObjectionByUid', '') == '' || isLeadAdminRole()) &&
-                keys.hasOnly([
-                  'coiStatus', 'coiDeclaredByUid', 'coiDeclarationNote', 'lastAuditActionId', 'updatedAt'
-                ])
-              ) ||
-              // 1D: StartReview / LinkRespondent (move to under_review by authorized handler)
-              (
-                'investigationStartedBy' in keys &&
-                inc.status == 'under_review' &&
-                keys.hasOnly([
-                  'respondentUid', 'status', 'investigationStartedBy', 'lastAuditActionId', 'updatedAt'
-                ]) && (
-                  // 1D-StartReview: Move pending -> under_review (authorized non-conflicted handler only)
-                  (
-                    ext.status == 'pending' &&
-                    inc.respondentUid == ext.respondentUid
-                  ) ||
-                  // 1D-LinkRespondent: Link unassigned respondent once (never overwrite existing respondentUid)
-                  (
-                    ext.status in ['pending', 'under_review'] &&
-                    ext.respondentUid == '' &&
-                    isValidId(inc.respondentUid) &&
-                    inc.respondentUid != ext.complainantUid
-                  )
-                )
-              ) ||
-              // 1G: Escalating serious criminal / statutory offenses once (cannot overwrite existing escalationAuthority)
-              (
-                'escalationAuthority' in keys &&
-                inc.criminalEscalationFlagged == true &&
-                ext.get('escalationAuthority', '') == '' &&
-                inc.escalationAuthority is string &&
-                inc.escalationAuthority.size() >= 3 &&
-                keys.hasOnly([
-                  'criminalEscalationFlagged', 'escalationAuthority',
-                  'escalationReferenceNo', 'escalationNotes', 'lastAuditActionId', 'updatedAt'
-                ])
-              )
-            )
-          )
-        )
+        'appealStatus' in keys
+          ? canAdminAppealDispute(inc, ext, uid, keys)
+          : 'recusedAdminUid' in keys
+          ? canAdminRecuseDispute(inc, ext, uid, keys)
+          : 'assignedAdminUid' in keys
+          ? canAdminAssignNeutralDispute(inc, ext, uid, keys, notRecused)
+          : canAdminHandleDispute(inc, ext, uid, keys, notRecused)
       );
+    }
+
+    function canPartyUpdateDispute(inc, ext, uid, keys) {
+      return isVerifiedSession() &&
+        (uid == ext.complainantUid || uid == ext.respondentUid) && (
+          'respondentStatement' in keys ? (
+            // Tier 2A: Respondent Right of Reply
+            ext.respondentUid == uid &&
+            ext.status in ['pending', 'under_review'] &&
+            inc.respondentStatement is string &&
+            inc.respondentStatement.size() <= 1500 &&
+            keys.hasOnly(['respondentStatement', 'respondentRepliedAt', 'updatedAt'])
+          ) : 'appealStatus' in keys ? (
+            // Tier 2B: Either Party Appeal Request after Resolved / Rejected decision
+            ext.status in ['resolved', 'rejected'] &&
+            ext.appealStatus == 'none' &&
+            inc.appealStatus == 'requested' &&
+            inc.get('appealByUid', '') == uid &&
+            inc.appealReason is string &&
+            inc.appealReason.size() >= 10 &&
+            inc.appealReason.size() <= 800 &&
+            keys.hasOnly(['appealStatus', 'appealByUid', 'appealReason', 'appealSubmittedAt', 'updatedAt'])
+          ) : (
+            // Tier 2C: Either Party Conflict-of-Interest / Bias Objection requesting Neutral Admin
+            'biasObjectionByUid' in keys &&
+            ext.get('biasObjectionByUid', '') == '' &&
+            inc.coiStatus == 'pending_declaration' &&
+            inc.biasObjectionByUid == uid &&
+            inc.biasObjectionReason is string &&
+            inc.biasObjectionReason.size() >= 10 &&
+            inc.biasObjectionReason.size() <= 500 &&
+            keys.hasOnly(['biasObjectionByUid', 'biasObjectionReason', 'coiStatus', 'updatedAt'])
+          )
+        );
     }
 
     function canUpdateDispute(disputeId) {
       let inc = incoming();
       let ext = existing();
-      let uid = request.auth != null ? request.auth.uid : '';
+      let uid = request.auth.uid;
       let keys = inc.diff(ext).affectedKeys();
       return inc.caseNumber == ext.caseNumber &&
         inc.complainantUid == ext.complainantUid &&
         inc.createdAt == ext.createdAt &&
         inc.updatedAt == request.time && (
-          // Tier 1: Verified Admin Actions (Enforces COI Gate, Independent Appeal Judge, Neutral Handler Lock & Atomic Audit)
-          (
-            'lastAuditActionId' in keys &&
-            isAdmin() &&
-            canAdminUpdateDispute(disputeId, inc, ext, uid, keys)
-          ) ||
-          // Tier 2: Non-Admin Party Actions (Cannot alter status, bothSidesReviewed, or decisionOutcome)
-          (
-            !('lastAuditActionId' in keys) &&
-            (
-              request.auth.token.get('email_verified', false) == true ||
-              hasVerifiedPhoneToken()
-            ) &&
-            (uid == ext.complainantUid || uid == ext.respondentUid) && (
-              // Tier 2A: Respondent Right of Reply
-              (
-                ext.respondentUid == uid &&
-                ext.status in ['pending', 'under_review'] &&
-                keys.hasOnly([
-                  'respondentStatement', 'respondentRepliedAt', 'updatedAt'
-                ])
-              ) ||
-              // Tier 2B: Either Party Appeal Request after Resolved / Rejected decision
-              (
-                ext.status in ['resolved', 'rejected'] &&
-                ext.appealStatus == 'none' &&
-                inc.appealStatus == 'requested' &&
-                inc.get('appealByUid', '') == uid &&
-                inc.appealReason is string &&
-                inc.appealReason.size() >= 10 &&
-                inc.appealReason.size() <= 800 &&
-                keys.hasOnly([
-                  'appealStatus', 'appealByUid', 'appealReason', 'appealSubmittedAt', 'updatedAt'
-                ])
-              ) ||
-              // Tier 2C: Either Party Conflict-of-Interest / Bias Objection requesting Neutral Admin
-              (
-                ext.get('biasObjectionByUid', '') == '' &&
-                inc.coiStatus == 'pending_declaration' &&
-                inc.get('biasObjectionByUid', '') == uid &&
-                inc.biasObjectionReason is string &&
-                inc.biasObjectionReason.size() >= 10 &&
-                inc.biasObjectionReason.size() <= 500 &&
-                keys.hasOnly([
-                  'biasObjectionByUid', 'biasObjectionReason', 'coiStatus', 'updatedAt'
-                ])
-              )
-            )
-          )
+          'lastAuditActionId' in keys
+            ? (isAdmin() && canAdminUpdateDispute(disputeId, inc, ext, uid, keys))
+            : canPartyUpdateDispute(inc, ext, uid, keys)
         );
     }
 
@@ -1203,121 +1157,93 @@ service cloud.firestore {
       allow get: if isValidId(disputeId) && isSignedIn() && (isDisputeParty(existing()) || isAdmin());
       allow list: if isSignedIn() && (isDisputeParty(existing()) || isAdmin());
       allow create: if isValidId(disputeId) && isVerifiedSession() &&
-        isValidDisputeCase(incoming()) &&
+        isValidDisputeCreate(incoming()) &&
         incoming().complainantUid == request.auth.uid &&
         incoming().respondentUid != request.auth.uid &&
-        incoming().status == 'pending' &&
-        incoming().bothSidesReviewed == false &&
-        incoming().decisionOutcome == 'none' &&
-        incoming().appealStatus == 'none' &&
         !('lastAuditActionId' in incoming()) &&
-        (!('decidedByUid' in incoming()) || incoming().decidedByUid == '') &&
-        (!('appealDecidedByUid' in incoming()) || incoming().appealDecidedByUid == '') &&
-        (!('coiStatus' in incoming()) || incoming().coiStatus == 'pending_declaration') &&
-        (!('assignedAdminUid' in incoming()) || incoming().assignedAdminUid == '') &&
-        (!('recusedAdminUid' in incoming()) || incoming().recusedAdminUid == '') &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
       allow update: if isValidId(disputeId) && isSignedIn() && canUpdateDispute(disputeId);
       allow delete: if false;
 
+      function canCreateStatement(inc) {
+        let d = getDisputeData(disputeId);
+        return (
+          inc.partySide == 'admin' &&
+          isAdmin() &&
+          (
+            isHandlerCore(d) ||
+            (d.appealStatus in ['requested', 'reopened'] && isIndependentAppealHandler(d))
+          )
+        ) || (
+          inc.partySide == 'complainant' && d.complainantUid == request.auth.uid
+        ) || (
+          inc.partySide == 'respondent' && d.respondentUid != '' && d.respondentUid == request.auth.uid
+        );
+      }
+
       // Subcollection: Statements & Right of Reply (Immutable)
       match /statements/{statementId} {
         allow get: if isValidId(disputeId) && isValidId(statementId) && isSignedIn() && (
-          isAdmin() ||
-          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+          isAdmin() || isDisputeParty(getDisputeData(disputeId))
         );
         allow list: if isValidId(disputeId) && isSignedIn() && (
-          isAdmin() ||
-          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+          isAdmin() || isDisputeParty(getDisputeData(disputeId))
         );
         allow create: if isValidId(disputeId) && isValidId(statementId) && isVerifiedSession() &&
           isValidDisputeStatement(incoming()) &&
           incoming().disputeId == disputeId &&
           incoming().authorUid == request.auth.uid &&
-          incoming().createdAt == request.time && (
-            (
-              isAdmin() &&
-              (
-                isHandlerCore(get(/databases/$(database)/documents/disputes/$(disputeId)).data) ||
-                (
-                  get(/databases/$(database)/documents/disputes/$(disputeId)).data.appealStatus in ['requested', 'reopened'] &&
-                  isIndependentAppealHandler(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
-                )
-              ) &&
-              incoming().partySide == 'admin'
-            ) ||
-            (
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.complainantUid == request.auth.uid &&
-              incoming().partySide == 'complainant'
-            ) ||
-            (
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid != '' &&
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid == request.auth.uid &&
-              incoming().partySide == 'respondent'
-            )
-          );
+          incoming().createdAt == request.time &&
+          canCreateStatement(incoming());
         allow update, delete: if false;
+      }
+
+      function canCreateEvidence(inc) {
+        let d = getDisputeData(disputeId);
+        return (inc.partySide == 'admin' && isAuthorizedDisputeHandler(d)) ||
+          (inc.partySide == 'complainant' && d.complainantUid == request.auth.uid) ||
+          (inc.partySide == 'respondent' && d.respondentUid != '' && d.respondentUid == request.auth.uid);
       }
 
       // Subcollection: Photo, Video & Document Evidence (Immutable)
       match /evidence/{evidenceId} {
         allow get: if isValidId(disputeId) && isValidId(evidenceId) && isSignedIn() && (
-          isAdmin() ||
-          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+          isAdmin() || isDisputeParty(getDisputeData(disputeId))
         );
         allow list: if isValidId(disputeId) && isSignedIn() && (
-          isAdmin() ||
-          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+          isAdmin() || isDisputeParty(getDisputeData(disputeId))
         );
         allow create: if isValidId(disputeId) && isValidId(evidenceId) && isVerifiedSession() &&
           isValidDisputeEvidence(incoming()) &&
           incoming().disputeId == disputeId &&
           incoming().uploaderUid == request.auth.uid &&
-          incoming().createdAt == request.time && (
-            (
-              isAuthorizedDisputeHandler(get(/databases/$(database)/documents/disputes/$(disputeId)).data) &&
-              incoming().partySide == 'admin'
-            ) ||
-            (
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.complainantUid == request.auth.uid &&
-              incoming().partySide == 'complainant'
-            ) ||
-            (
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid != '' &&
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid == request.auth.uid &&
-              incoming().partySide == 'respondent'
-            )
-          );
+          incoming().createdAt == request.time &&
+          canCreateEvidence(incoming());
         allow update, delete: if false;
+      }
+
+      function canCreateAuditTrail(inc) {
+        let d = getDisputeData(disputeId);
+        return (inc.actorSide == 'admin' && isAdmin()) ||
+          (inc.actorSide == 'complainant' && d.complainantUid == request.auth.uid) ||
+          (inc.actorSide == 'respondent' && d.respondentUid != '' && d.respondentUid == request.auth.uid);
       }
 
       // Subcollection: Tamper-Proof Chronological Audit Trail (Immutable)
       match /audit_trail/{logId} {
         allow get: if isValidId(disputeId) && isValidId(logId) && isSignedIn() && (
-          isAdmin() ||
-          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+          isAdmin() || isDisputeParty(getDisputeData(disputeId))
         );
         allow list: if isValidId(disputeId) && isSignedIn() && (
-          isAdmin() ||
-          isDisputeParty(get(/databases/$(database)/documents/disputes/$(disputeId)).data)
+          isAdmin() || isDisputeParty(getDisputeData(disputeId))
         );
         allow create: if isValidId(disputeId) && isValidId(logId) && isVerifiedSession() &&
           isValidDisputeAuditEntry(incoming()) &&
           incoming().disputeId == disputeId &&
           incoming().actorUid == request.auth.uid &&
-          incoming().createdAt == request.time && (
-            (isAdmin() && incoming().actorSide == 'admin') ||
-            (
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.complainantUid == request.auth.uid &&
-              incoming().actorSide == 'complainant'
-            ) ||
-            (
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid != '' &&
-              get(/databases/$(database)/documents/disputes/$(disputeId)).data.respondentUid == request.auth.uid &&
-              incoming().actorSide == 'respondent'
-            )
-          );
+          incoming().createdAt == request.time &&
+          canCreateAuditTrail(incoming());
         allow update, delete: if false;
       }
     }
@@ -1379,42 +1305,44 @@ service cloud.firestore {
         isValidJobPosting(incoming()) &&
         isAllowedEmployerSession() &&
         (!('employerVerified' in incoming()) || incoming().employerVerified == false || hasVerifiedEmployerClaim());
-      allow update: if isValidId(jobId) && isVerifiedSession() &&
-        incoming().jobId == existing().jobId &&
-        incoming().employerId == existing().employerId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          (
-            existing().employerId == request.auth.uid &&
-            isAllowedEmployerSession() &&
-            existing().status != 'removed' &&
-            incoming().status in ['open', 'closed'] &&
-            (!('employerVerified' in incoming()) || incoming().employerVerified == existing().employerVerified) &&
-            (!('employerRating' in incoming()) || incoming().employerRating == existing().employerRating) &&
-            !('lastAuditActionId' in incoming()) &&
-            isValidJobUpdate(incoming()) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'status', 'category', 'title', 'titleHi', 'profession', 'skillType',
-              'salaryDaily', 'salaryWeekly', 'salaryMonthly', 'salaryHourly',
-              'vacancies', 'filledVacancies', 'workingHours', 'weeklyHoliday',
-              'overtimeRate', 'paymentSchedule', 'requiredSkills', 'facilityConditions',
-              'workDate', 'cropOrFarmInfo', 'description', 'descriptionHi',
-              'interviewDetails', 'interviewDetailsHi', 'urgent', 'sourceLanguage',
-              'workplaceRiskLevel', 'workplaceRiskNotes', 'safetyGearProvided',
-              'accidentInsuranceAvailable', 'insurancePolicyDetails',
-              'location', 'workplaceAddress', 'workplacePhotos', 'perks',
-              'facilities', 'paymentDetails', 'safetyDetails', 'labourBenefits',
-              'genderFacilities', 'employerVerification', 'employerName', 'employerRole',
-              'updatedAt'
-            ])
-          ) ||
-          (
-            isAdmin() &&
-            incoming().status in ['closed', 'removed'] &&
-            hasAdminAuditLog(jobId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'lastAuditActionId', 'updatedAt'])
-          )
-        );
+      function canUpdateJob() {
+        let inc = incoming();
+        let ext = existing();
+        let keys = inc.diff(ext).affectedKeys();
+        return inc.jobId == ext.jobId &&
+          inc.employerId == ext.employerId &&
+          inc.createdAt == ext.createdAt &&
+          inc.updatedAt == request.time && (
+            'lastAuditActionId' in keys ? (
+              isAdmin() &&
+              inc.status in ['closed', 'removed'] &&
+              hasAdminAuditLog(jobId) &&
+              keys.hasOnly(['status', 'lastAuditActionId', 'updatedAt'])
+            ) : (
+              ext.employerId == request.auth.uid &&
+              isAllowedEmployerSession() &&
+              ext.status != 'removed' &&
+              (!('employerVerified' in inc) || inc.employerVerified == ext.employerVerified) &&
+              (!('employerRating' in inc) || inc.employerRating == ext.employerRating) &&
+              isValidJobUpdate(inc) &&
+              keys.hasOnly([
+                'status', 'category', 'title', 'titleHi', 'profession', 'skillType',
+                'salaryDaily', 'salaryWeekly', 'salaryMonthly', 'salaryHourly',
+                'vacancies', 'filledVacancies', 'workingHours', 'weeklyHoliday',
+                'overtimeRate', 'paymentSchedule', 'requiredSkills', 'facilityConditions',
+                'workDate', 'cropOrFarmInfo', 'description', 'descriptionHi',
+                'interviewDetails', 'interviewDetailsHi', 'urgent', 'sourceLanguage',
+                'workplaceRiskLevel', 'workplaceRiskNotes', 'safetyGearProvided',
+                'accidentInsuranceAvailable', 'insurancePolicyDetails',
+                'location', 'workplaceAddress', 'workplacePhotos', 'perks',
+                'facilities', 'paymentDetails', 'safetyDetails', 'labourBenefits',
+                'genderFacilities', 'employerVerification', 'employerName', 'employerRole',
+                'updatedAt'
+              ])
+            )
+          );
+      }
+      allow update: if isValidId(jobId) && isVerifiedSession() && canUpdateJob();
       allow delete: if isValidId(jobId) && isVerifiedSession() &&
         existing().employerId == request.auth.uid &&
         existing().status != 'removed';
@@ -1469,37 +1397,39 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         isValidWorkshopCreate(incoming()) &&
         (!('verified' in incoming()) || incoming().verified == false || hasVerifiedEmployerClaim());
-      allow update: if isValidId(workshopId) && isVerifiedSession() &&
-        incoming().workshopId == existing().workshopId &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          (
-            existing().ownerUid == request.auth.uid &&
-            isAllowedEmployerSession() &&
-            existing().status != 'removed' &&
-            !('lastAuditActionId' in incoming()) &&
-            (!('verified' in incoming()) || incoming().verified == existing().get('verified', false)) &&
-            (!('rating' in incoming()) || incoming().rating == existing().get('rating', 4.8)) &&
-            isValidWorkshopOwnerUpdate(incoming()) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'nameHi', 'category', 'ownerName', 'phone', 'address',
-              'lat', 'lng', 'openTime', 'isOpen', 'vacancies',
-              'availableWorkersCount', 'workerSkills', 'services', 'description',
-              'photoUrl', 'googleMapUrl', 'status', 'updatedAt'
-            ])
-          ) ||
-          (
-            isAdmin() &&
-            incoming().status in ['active', 'under_review', 'closed', 'removed'] &&
-            hasAdminAuditLog(workshopId) &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'verified', 'lastAuditActionId', 'updatedAt'])
-          )
-        );
+      function canUpdateWorkshop() {
+        let inc = incoming();
+        let ext = existing();
+        let keys = inc.diff(ext).affectedKeys();
+        return inc.workshopId == ext.workshopId &&
+          inc.ownerUid == ext.ownerUid &&
+          inc.createdAt == ext.createdAt &&
+          inc.updatedAt == request.time && (
+            'lastAuditActionId' in keys ? (
+              isAdmin() &&
+              inc.status in ['active', 'under_review', 'closed', 'removed'] &&
+              hasAdminAuditLog(workshopId) &&
+              keys.hasOnly(['status', 'verified', 'lastAuditActionId', 'updatedAt'])
+            ) : (
+              existing().ownerUid == request.auth.uid &&
+              isAllowedEmployerSession() &&
+              ext.status != 'removed' &&
+              (!('verified' in inc) || inc.verified == ext.get('verified', false)) &&
+              (!('rating' in inc) || inc.rating == ext.get('rating', 4.8)) &&
+              isValidWorkshopOwnerUpdate(inc) &&
+              keys.hasOnly([
+                'name', 'nameHi', 'category', 'ownerName', 'phone', 'address',
+                'lat', 'lng', 'openTime', 'isOpen', 'vacancies',
+                'availableWorkersCount', 'workerSkills', 'services', 'description',
+                'photoUrl', 'googleMapUrl', 'status', 'updatedAt'
+              ])
+            )
+          );
+      }
+      allow update: if isValidId(workshopId) && isVerifiedSession() && canUpdateWorkshop();
       allow delete: if isValidId(workshopId) && isVerifiedSession() &&
         existing().ownerUid == request.auth.uid &&
         existing().status != 'removed';
     }
   }
 }
-

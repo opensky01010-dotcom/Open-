@@ -46,11 +46,16 @@ service firebase.storage {
         ];
     }
 
+    function isAllowedEmployerDoc(vpData) {
+      return vpData.accountRole != 'worker' &&
+        !(vpData.verificationStatus in ['suspended', 'blocked']);
+    }
+
     function isEmployerAllowedStorage() {
-      return !firestore.exists(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/verification_public/$(request.auth.uid)) || (
-        firestore.get(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/verification_public/$(request.auth.uid)).data.accountRole != 'worker' &&
-        !(firestore.get(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/verification_public/$(request.auth.uid)).data.verificationStatus in ['suspended', 'blocked'])
-      );
+      return !firestore.exists(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/verification_public/$(request.auth.uid)) ||
+        isAllowedEmployerDoc(
+          firestore.get(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/verification_public/$(request.auth.uid)).data
+        );
     }
 
     function disputeExists(disputeId) {
@@ -61,21 +66,23 @@ service firebase.storage {
       return firestore.get(/databases/ai-studio-livejobandroidst-23d8e60a-bf71-491c-9f2b-bb684bd9c00b/documents/disputes/$(disputeId)).data;
     }
 
+    function isDisputePartyDoc(d) {
+      return d.complainantUid == request.auth.uid ||
+        (d.respondentUid != '' && d.respondentUid == request.auth.uid);
+    }
+
     function isDisputePartyStorage(disputeId) {
-      return isVerifiedSession() && disputeExists(disputeId) && (
-        getDisputeData(disputeId).complainantUid == request.auth.uid ||
-        (
-          getDisputeData(disputeId).respondentUid != '' &&
-          getDisputeData(disputeId).respondentUid == request.auth.uid
-        )
-      );
+      return isVerifiedSession() && disputeExists(disputeId) && isDisputePartyDoc(getDisputeData(disputeId));
+    }
+
+    function isNotRecusedAdminDoc(d) {
+      return !('recusedAdminUid' in d) ||
+        d.recusedAdminUid == '' ||
+        d.recusedAdminUid != request.auth.uid;
     }
 
     function isNotRecusedAdminStorage(disputeId) {
-      return !disputeExists(disputeId) ||
-        !('recusedAdminUid' in getDisputeData(disputeId)) ||
-        getDisputeData(disputeId).recusedAdminUid == '' ||
-        getDisputeData(disputeId).recusedAdminUid != request.auth.uid;
+      return !disputeExists(disputeId) || isNotRecusedAdminDoc(getDisputeData(disputeId));
     }
 
     // Dispute Evidence Vault (Photo, Video, Document Evidence)

@@ -7,6 +7,16 @@ const REPORT_FILE = path.resolve(process.cwd(), 'emulator-security-report.json')
 const TEST_FILE = 'tests/security.emulator.test.mjs';
 const TEST_ABS_PATH = path.resolve(process.cwd(), TEST_FILE);
 
+process.on('unhandledRejection', (err) => {
+  console.error('Unhandled Rejection in run_ci_emulator_report.mjs:', err);
+  process.exit(1);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught Exception in run_ci_emulator_report.mjs:', err);
+  process.exit(1);
+});
+
 function countExpectedTests(filePath) {
   try {
     const src = fs.readFileSync(filePath, 'utf8');
@@ -31,8 +41,8 @@ const useLocalMocha = fs.existsSync(localMochaBin);
 
 const runnerCmd = useLocalMocha ? process.execPath : process.platform === 'win32' ? 'npx.cmd' : 'npx';
 const runnerArgs = useLocalMocha
-  ? [localMochaBin, TEST_FILE, '--exit', '--reporter', 'json', '--reporter-option', `output=${REPORT_FILE}`]
-  : ['mocha', TEST_FILE, '--exit', '--reporter', 'json', '--reporter-option', `output=${REPORT_FILE}`];
+  ? [localMochaBin, TEST_FILE, '--exit', '--forbid-only', '--reporter', 'json', '--reporter-option', `output=${REPORT_FILE}`]
+  : ['mocha', TEST_FILE, '--exit', '--forbid-only', '--reporter', 'json', '--reporter-option', `output=${REPORT_FILE}`];
 
 const res = spawnSync(runnerCmd, runnerArgs, {
   encoding: 'utf8',
@@ -163,7 +173,7 @@ rowsToPrint.forEach((t, idx) => {
   const isFail = Boolean(t.err && Object.keys(t.err).length > 0);
   const status = isFail ? 'FAIL' : 'PASS';
   const detail = isFail
-    ? String(t.err.message || 'Assertion failed').replace(/[\r\n|]+/g, ' ').slice(0, 260)
+    ? String(t.err.message || 'Assertion failed').replace(/[\r\n|]+/g, ' ').slice(0, 600)
     : `Completed (${t.duration ?? 0} ms)`;
   const title = String(t.fullTitle || t.title || '').replace(/\|/g, '/');
   lines.push(`| ${idx + 1} | ${title} | **${status}** | ${detail} |`);
