@@ -652,7 +652,30 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                 );
               })
             ) : mapMode === 'workshops' ? (
-              filteredWorkshops.map((ws) => {
+              <>
+                <div
+                  onClick={() => setShowAddWorkshop(true)}
+                  className="bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white p-4 rounded-2xl shadow-md cursor-pointer flex items-center justify-between gap-3 transition transform hover:scale-[1.01]"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-white/20 rounded-xl">
+                      <Wrench className="w-6 h-6 text-amber-300" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-sm">
+                        {isHi ? '🛠️ अपनी वर्कशॉप / रिपेयर सेंटर रजिस्टर करें' : '🛠️ Register Your Workshop / Service Center'}
+                      </h4>
+                      <p className="text-[11px] text-emerald-100">
+                        {isHi ? 'लाइव मैप, सर्च और जॉब रिक्तियों पर तुरंत जोड़ें' : 'Add instantly to live map, search & job vacancies'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-3 py-1.5 bg-white text-emerald-900 rounded-xl font-black text-xs shadow whitespace-nowrap">
+                    + {t.addWorkshop}
+                  </span>
+                </div>
+
+                {filteredWorkshops.map((ws) => {
                 const isWsOpen = ws.isOpen !== false;
                 return (
                   <div
@@ -733,7 +756,8 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
                     </div>
                   </div>
                 );
-              })
+              })}
+              </>
             ) : (
               filteredWorkers.map((worker) => {
                 const { allowed, request } = canEmployerViewWorkerContact(
@@ -1012,6 +1036,18 @@ export const JobVacancyMapScreen: React.FC<JobVacancyMapScreenProps> = ({
           </div>
         </div>
       )}
+
+      {/* Floating Action Button for Adding Workshop */}
+      <div className="absolute bottom-20 right-4 z-30">
+        <button
+          type="button"
+          onClick={() => setShowAddWorkshop(true)}
+          className="px-4 py-3 bg-teal-600 hover:bg-teal-700 text-white rounded-2xl shadow-xl font-bold flex items-center gap-2 border-2 border-white transition transform hover:scale-105"
+        >
+          <Wrench className="w-5 h-5 text-amber-300" />
+          <span>+ {isHi ? 'वर्कशॉप जोड़ें' : 'Add Workshop'}</span>
+        </button>
+      </div>
     </div>
   );
 };
